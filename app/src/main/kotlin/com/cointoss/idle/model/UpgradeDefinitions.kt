@@ -53,7 +53,7 @@ enum class UpgradeId(
     THROW_HEIGHT(
         tab = UpgradeTab.ACTIVE,
         title = "High Toss",
-        description = "Higher arc & extra air time",
+        description = "Tosses coins higher & floats longer in air",
         baseCost = 550.0,
         costGrowth = 1.80,
         maxLevel = 15,
@@ -353,9 +353,23 @@ object UpgradeCatalog {
         return max(1.0, ceil(perCoinCost * countFactor * discount))
     }
 
+    fun coinTierForValueLevel(coinValueLevel: Int): CoinTier =
+        CoinTier.forValue(baseCoinValueForLevel(coinValueLevel))
+
     fun coinsPerThrowForLevel(level: Int): Int = (1 + level).coerceIn(1, 25)
 
-    fun throwHeightGravityFactor(level: Int): Float = 1f / (1f + level.coerceAtLeast(0) * 0.06f)
+    fun throwHeightGravityFactor(level: Int): Float = 1f / (1f + level.coerceAtLeast(0) * 0.12f)
+
+    /**
+     * Returns (minApexY, maxApexY) in normalized playfield coordinates (0 = top, 1 = bottom).
+     * At Lv 0, coins reach a modest mid-sky arc (0.44..0.58); at Lv 15, they soar to the top (0.08..0.20).
+     */
+    fun throwApexRange(level: Int): Pair<Float, Float> {
+        val progress = (level.coerceIn(0, UpgradeId.THROW_HEIGHT.maxLevel) / UpgradeId.THROW_HEIGHT.maxLevel.toFloat())
+        val minApexY = 0.44f - progress * 0.36f
+        val maxApexY = 0.58f - progress * 0.38f
+        return minApexY to maxApexY
+    }
 
     fun tapRadiusMultiplier(tapMagnetLevel: Int, autoMagnetBoostLevel: Int = 0): Float =
         1f + tapMagnetLevel.coerceAtLeast(0) * 0.14f + autoMagnetBoostLevel.coerceAtLeast(0) * 0.12f
@@ -438,9 +452,9 @@ object UpgradeCatalog {
                 if (isMax) "$cur base (MAX)" else "$cur -> $nxt base"
             }
             UpgradeId.THROW_HEIGHT -> {
-                val cur = 100 + level * 6
-                val nxt = 100 + next * 6
-                if (isMax) "$cur% hang (MAX)" else "$cur% -> $nxt% hang"
+                val cur = 100 + level * 12
+                val nxt = 100 + next * 12
+                if (isMax) "$cur% height/hang (MAX)" else "$cur% -> $nxt% height/hang"
             }
             UpgradeId.TAP_MAGNET -> {
                 val cur = (tapRadiusMultiplier(level, autoMagnetBoostLevel) * 100).toInt()

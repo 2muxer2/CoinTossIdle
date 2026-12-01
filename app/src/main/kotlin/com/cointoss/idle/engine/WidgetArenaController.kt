@@ -73,7 +73,7 @@ object WidgetArenaController {
         }
 
         val coinValue = effectiveCoinValue(progress)
-        val tier = CoinTier.forValue(coinValue)
+        val tier = UpgradeCatalog.coinTierForValueLevel(progress.upgradeLevel(UpgradeId.COIN_VALUE))
 
         emptyIndices.shuffle(random)
         val mutableSlots = arena.slots.toMutableList()

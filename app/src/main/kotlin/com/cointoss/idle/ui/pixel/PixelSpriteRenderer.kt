@@ -22,6 +22,15 @@ object PixelSpriteRenderer {
         )
     }
 
+    fun createGoldenCoinSpinFrames(): List<Bitmap> {
+        return listOf(
+            renderGoldenCoinFront(),
+            renderGoldenCoinThreeQuarter(flip = false),
+            renderGoldenCoinEdge(),
+            renderGoldenCoinThreeQuarter(flip = true),
+        )
+    }
+
     fun renderCoinBitmapForWidget(tier: CoinTier, sizePx: Int = 96): Bitmap {
         val cached = widgetBitmapCache[tier]
         if (cached != null && !cached.isRecycled) return cached
@@ -426,6 +435,116 @@ object PixelSpriteRenderer {
             for (x in 0 until w) {
                 val color = palette[row[x]] ?: Color.TRANSPARENT
                 bmp.setPixel(x, y, color)
+            }
+        }
+        return bmp
+    }
+
+    private fun renderGoldenCoinFront(): Bitmap {
+        val outline = 0xFF451A03.toInt()
+        val rim = 0xFFD97706.toInt()
+        val body = 0xFFFFD54F.toInt()
+        val highlight = 0xFFFFF8D6.toInt()
+        val shadow = 0xFFB45309.toInt()
+        val sparkle = 0xFFFFFFFF.toInt()
+
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 16) {
+            for (x in 0 until 16) {
+                val dx = x - 7.5f
+                val dy = y - 7.5f
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                val color = when {
+                    dist > 7.3f -> Color.TRANSPARENT
+                    dist > 6.2f -> outline
+                    dist > 5.0f -> if (dx + dy < -1f) highlight else rim
+                    else -> when {
+                        dx + dy < -3.8f -> highlight
+                        dx + dy > 4.2f -> shadow
+                        else -> body
+                    }
+                }
+                bmp.setPixel(x, y, color)
+            }
+        }
+        // Gleaming 4-point pixel star emblem in center
+        val starCoords = arrayOf(
+            7 to 4, 8 to 4,
+            7 to 5, 8 to 5,
+            6 to 6, 7 to 6, 8 to 6, 9 to 6,
+            4 to 7, 5 to 7, 6 to 7, 7 to 7, 8 to 7, 9 to 7, 10 to 7, 11 to 7,
+            4 to 8, 5 to 8, 6 to 8, 7 to 8, 8 to 8, 9 to 8, 10 to 8, 11 to 8,
+            6 to 9, 7 to 9, 8 to 9, 9 to 9,
+            7 to 10, 8 to 10,
+            7 to 11, 8 to 11,
+        )
+        for ((sx, sy) in starCoords) {
+            if (sx + 1 in 2..13 && sy + 1 in 2..13) {
+                bmp.setPixel(sx + 1, sy + 1, shadow)
+            }
+        }
+        for ((sx, sy) in starCoords) {
+            bmp.setPixel(sx, sy, sparkle)
+        }
+        // Corner glint pixels
+        bmp.setPixel(4, 3, sparkle)
+        bmp.setPixel(3, 4, highlight)
+        bmp.setPixel(12, 11, highlight)
+        return bmp
+    }
+
+    private fun renderGoldenCoinThreeQuarter(flip: Boolean): Bitmap {
+        val outline = 0xFF451A03.toInt()
+        val rim = 0xFFD97706.toInt()
+        val body = 0xFFFFD54F.toInt()
+        val highlight = 0xFFFFF8D6.toInt()
+        val shadow = 0xFFB45309.toInt()
+        val sparkle = 0xFFFFFFFF.toInt()
+
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        for (y in 1..14) {
+            val ry = (y - 7.5f) / 6.5f
+            val halfW = kotlin.math.sqrt((1f - ry * ry).coerceAtLeast(0f)) * 4.5f
+            val minX = (7.5f - halfW).toInt().coerceIn(2, 13)
+            val maxX = (7.5f + halfW).toInt().coerceIn(2, 13)
+            for (x in minX..maxX) {
+                val isBorder = (x == minX || x == maxX || y == 1 || y == 14)
+                val color = when {
+                    isBorder -> outline
+                    (flip && x == maxX - 1) || (!flip && x == minX + 1) -> highlight
+                    (flip && x == minX + 1) || (!flip && x == maxX - 1) -> rim
+                    y < 5 -> highlight
+                    y > 10 -> shadow
+                    else -> body
+                }
+                bmp.setPixel(x, y, color)
+            }
+        }
+        for (y in 4..11) {
+            bmp.setPixel(7, y, sparkle)
+        }
+        bmp.setPixel(8, 7, sparkle)
+        bmp.setPixel(8, 8, sparkle)
+        return bmp
+    }
+
+    private fun renderGoldenCoinEdge(): Bitmap {
+        val outline = 0xFF451A03.toInt()
+        val rim = 0xFFD97706.toInt()
+        val body = 0xFFFFD54F.toInt()
+        val highlight = 0xFFFFF8D6.toInt()
+        val shadow = 0xFFB45309.toInt()
+
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        for (y in 1..14) {
+            bmp.setPixel(6, y, outline)
+            bmp.setPixel(9, y, outline)
+            if (y == 1 || y == 14) {
+                bmp.setPixel(7, y, outline)
+                bmp.setPixel(8, y, outline)
+            } else {
+                bmp.setPixel(7, y, if (y < 7) highlight else body)
+                bmp.setPixel(8, y, if (y > 9) shadow else rim)
             }
         }
         return bmp

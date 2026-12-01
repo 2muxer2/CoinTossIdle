@@ -260,8 +260,11 @@ class GameEngine(
             UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW))
         }
         val baseVal = effectiveCoinBaseValue()
+        val coinValueLevel = progress.upgradeLevel(UpgradeId.COIN_VALUE)
+        val baseCoinTier = UpgradeCatalog.coinTierForValueLevel(coinValueLevel)
         val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
         val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
+        val (minApexY, maxApexY) = UpgradeCatalog.throwApexRange(heightLevel)
 
         val goldenChance = UpgradeCatalog.goldenCoinChance(
             progress.upgradeLevel(UpgradeId.GOLDEN_FEVER),
@@ -274,7 +277,6 @@ class GameEngine(
             val target = coins.minByOrNull { it.bounces } ?: coins.first()
             target.stackMultiplier += requestedCount
             target.currentValue += baseVal * requestedCount
-            target.tier = CoinTier.forValue(target.currentValue)
         } else {
             val spawnCount = min(requestedCount, availableSlots)
             val baseStack = requestedCount / spawnCount
@@ -287,14 +289,13 @@ class GameEngine(
                 val jitterX = (random.nextFloat() - 0.5f) * 0.08f
                 val spawnX = (baseX + jitterX).coerceIn(0.10f, 0.90f)
 
-                val targetApexY = 0.11f + random.nextFloat() * 0.21f
-                val deltaY = (1.03f - targetApexY).coerceAtLeast(0.55f)
+                val targetApexY = minApexY + random.nextFloat() * (maxApexY - minApexY)
+                val deltaY = (1.03f - targetApexY).coerceAtLeast(0.35f)
                 val vy = -sqrt(2f * gravity * deltaY)
                 val vx = (0.5f - spawnX) * 0.28f + (random.nextFloat() - 0.5f) * 0.26f
 
                 val isGolden = goldenChance > 0.0 && random.nextDouble() < goldenChance
                 val coinValue = baseVal * stackMultiplier * (if (isGolden) goldenMult else 1.0)
-                val tier = CoinTier.forValue(coinValue)
                 coins.add(
                     ActiveCoin(
                         id = nextEntityId++,
@@ -307,7 +308,7 @@ class GameEngine(
                         stackMultiplier = stackMultiplier,
                         bounces = 0,
                         animTimer = random.nextFloat() * 4f,
-                        tier = tier,
+                        tier = baseCoinTier,
                         isGolden = isGolden,
                     ),
                 )
@@ -330,6 +331,7 @@ class GameEngine(
     fun spawnRainShower(count: Int) {
         if (count <= 0) return
         val baseVal = effectiveCoinBaseValue()
+        val baseCoinTier = UpgradeCatalog.coinTierForValueLevel(progress.upgradeLevel(UpgradeId.COIN_VALUE))
         val goldenChance = UpgradeCatalog.goldenCoinChance(
             progress.upgradeLevel(UpgradeId.GOLDEN_FEVER),
             progress.perkLevel(RebirthPerkId.FEVER_JACKPOT),
@@ -356,7 +358,7 @@ class GameEngine(
                     stackMultiplier = 1,
                     bounces = 0,
                     animTimer = random.nextFloat() * 4f,
-                    tier = CoinTier.forValue(coinValue),
+                    tier = baseCoinTier,
                     isGolden = isGolden,
                 ),
             )
@@ -577,7 +579,15 @@ class GameEngine(
 
         c.bounces += 1
         c.currentValue *= actualMult
-        c.tier = CoinTier.forValue(c.currentValue)
+        val visualBase = UpgradeCatalog.baseCoinValueForLevel(progress.upgradeLevel(UpgradeId.COIN_VALUE))
+        val goldenMult = if (c.isGolden) {
+            UpgradeCatalog.goldenCoinMultiplier(progress.perkLevel(RebirthPerkId.FEVER_JACKPOT))
+        } else {
+            1.0
+        }
+        val spawnDenom = (c.baseValue * c.stackMultiplier * goldenMult).coerceAtLeast(1.0)
+        val bounceRatio = (c.currentValue / spawnDenom).coerceAtLeast(1.0)
+        c.tier = CoinTier.forValue(visualBase * bounceRatio)
         if (pad.index in padSquash.indices) {
             padSquash[pad.index] = 1f
         }

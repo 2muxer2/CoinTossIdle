@@ -354,13 +354,35 @@ fun PlayfieldCanvas(
                 val cx = (coin.x * w).roundToInt()
                 val cy = (coin.y * h).roundToInt()
                 if (coin.isGolden) {
+                    val pulse = 0.24f + 0.14f * ((coin.animTimer.toInt() and 1).toFloat())
+                    drawCircle(
+                        color = RetroColors.Gold.copy(alpha = pulse),
+                        radius = halfCoin * 1.18f,
+                        center = Offset(cx.toFloat(), cy.toFloat()),
+                    )
+                    val sparkPx = (coinSizePx * 0.09f).coerceAtLeast(3f)
+                    val sparkOffset = halfCoin * 0.92f
+                    val flipSpark = (coin.animTimer.toInt() and 2) == 0
+                    val sx1 = if (flipSpark) cx - sparkOffset else cx + sparkOffset - sparkPx
+                    val sy1 = cy - sparkOffset
+                    val sx2 = if (flipSpark) cx + sparkOffset - sparkPx else cx - sparkOffset
+                    val sy2 = cy + sparkOffset - sparkPx
                     drawRect(
-                        color = RetroColors.Gold.copy(alpha = 0.40f),
-                        topLeft = Offset((cx - halfCoin - 3).toFloat(), (cy - halfCoin - 3).toFloat()),
-                        size = Size((coinSizePx + 6).toFloat(), (coinSizePx + 6).toFloat()),
+                        color = Color(0xFFFFFBEB),
+                        topLeft = Offset(sx1, sy1),
+                        size = Size(sparkPx, sparkPx),
+                    )
+                    drawRect(
+                        color = RetroColors.Gold,
+                        topLeft = Offset(sx2, sy2),
+                        size = Size(sparkPx, sparkPx),
                     )
                 }
-                val frame = sprites.coinFrame(coin.tier, coin.animTimer)
+                val frame = if (coin.isGolden) {
+                    sprites.goldenCoinFrame(coin.animTimer)
+                } else {
+                    sprites.coinFrame(coin.tier, coin.animTimer)
+                }
                 drawImage(
                     image = frame,
                     dstOffset = IntOffset(cx - halfCoin, cy - halfCoin),

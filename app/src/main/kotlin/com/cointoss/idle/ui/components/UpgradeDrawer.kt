@@ -207,7 +207,7 @@ private fun UpgradeRowCard(
     val canBuy = unlocked && !isMax && bulk.count > 0 && progress.money >= bulk.totalCost
 
     val iconBitmap = when (id) {
-        UpgradeId.COIN_VALUE -> sprites.coinFront(CoinTier.forValue(effectiveCoinValue))
+        UpgradeId.COIN_VALUE -> sprites.coinFront(UpgradeCatalog.coinTierForValueLevel(level))
         UpgradeId.COINS_PER_THROW -> sprites.coinFront(CoinTier.GOLD_25)
         UpgradeId.TRAMPOLINE -> sprites.trampolineNormal
         UpgradeId.AUTO_THROWER -> sprites.cannon
@@ -217,7 +217,7 @@ private fun UpgradeRowCard(
         UpgradeId.THROW_HEIGHT -> sprites.coinFront(CoinTier.SAPPHIRE_500)
         UpgradeId.THROW_BONUS_PCT -> sprites.coinFront(CoinTier.EMERALD_100)
         UpgradeId.COMBO_STREAK -> sprites.coinFront(CoinTier.RUBY_1K)
-        UpgradeId.GOLDEN_FEVER -> sprites.coinFront(CoinTier.ROSE_GOLD_50)
+        UpgradeId.GOLDEN_FEVER -> sprites.goldenCoinFront()
         UpgradeId.THROW_DISCOUNT -> sprites.coinFront(CoinTier.SILVER_5)
         UpgradeId.RAIN_SHOWER -> sprites.coinFront(CoinTier.DIAMOND_25K)
         UpgradeId.BOUNCE_POWER -> sprites.trampolineSquashed

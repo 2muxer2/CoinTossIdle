@@ -297,4 +297,55 @@ class GameEnginePhysicsTest {
         val totalRepresented = engine.coins.sumOf { it.stackMultiplier }
         assertEquals(50, totalRepresented)
     }
+
+    @Test
+    fun `upgrading Throw Bonus boosts coin payout without changing coin visual tier`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 50.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.COIN_VALUE to 0, // Still Copper ($2 base)
+                    UpgradeId.THROW_BONUS_PCT to 20, // +300% -> $8 effective payout
+                ),
+            ),
+            Random(12),
+        )
+        engine.tossCoins()
+        val coin = engine.coins.first()
+        assertEquals(8.0, coin.currentValue, 0.01)
+        assertEquals(CoinTier.COPPER_1, coin.tier)
+    }
+
+    @Test
+    fun `High Toss Lv 15 launches noticeably higher and stays airborne much longer than Lv 0`() {
+        val engineLow = GameEngine(
+            GameProgress(money = 50.0, upgradeLevels = mapOf(UpgradeId.THROW_HEIGHT to 0)),
+            Random(99),
+        )
+        val engineHigh = GameEngine(
+            GameProgress(money = 50.0, upgradeLevels = mapOf(UpgradeId.THROW_HEIGHT to 15)),
+            Random(99),
+        )
+        engineLow.tossCoins()
+        engineHigh.tossCoins()
+
+        var minYLow = 1f
+        var ticksLow = 0
+        while (engineLow.coins.isNotEmpty() && ticksLow < 400) {
+            minYLow = minOf(minYLow, engineLow.coins.first().y)
+            engineLow.step(0.02f)
+            ticksLow++
+        }
+
+        var minYHigh = 1f
+        var ticksHigh = 0
+        while (engineHigh.coins.isNotEmpty() && ticksHigh < 400) {
+            minYHigh = minOf(minYHigh, engineHigh.coins.first().y)
+            engineHigh.step(0.02f)
+            ticksHigh++
+        }
+
+        assertTrue("Expected Lv 15 apex ($minYHigh) to be much higher than Lv 0 ($minYLow)", minYHigh < minYLow - 0.20f)
+        assertTrue("Expected Lv 15 air time ($ticksHigh) to be much longer than Lv 0 ($ticksLow)", ticksHigh > ticksLow * 1.8)
+    }
 }

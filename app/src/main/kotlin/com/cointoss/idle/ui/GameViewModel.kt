@@ -384,7 +384,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             progress = p,
             currentMps = engine.currentMps,
             effectiveCoinValue = effectiveVal,
-            coinTier = CoinTier.forValue(effectiveVal),
+            coinTier = UpgradeCatalog.coinTierForValueLevel(p.upgradeLevel(UpgradeId.COIN_VALUE)),
             coinsPerThrow = UpgradeCatalog.coinsPerThrowForLevel(p.upgradeLevel(UpgradeId.COINS_PER_THROW)),
             throwCost = throwCost,
             canAffordThrow = p.money >= throwCost,
