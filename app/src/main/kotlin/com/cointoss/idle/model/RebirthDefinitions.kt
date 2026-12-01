@@ -1,5 +1,6 @@
 package com.cointoss.idle.model
 
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -18,7 +19,7 @@ enum class RebirthPerkId(
     ),
     SUPER_SPRINGS(
         title = "Hyper Springs",
-        description = "Start with Bounce Pad Lv 1 + +0.25x bounce",
+        description = "Start with Bounce Pad #1 + +0.25x bounce",
         maxLevel = 10,
     ),
     TURBO_AUTOMATION(
@@ -58,13 +59,16 @@ enum class RebirthPerkId(
     ),
     PRESTIGE_INSIGHT(
         title = "RP Mastery",
-        description = "+15% Rebirth Points earned per rebirth/lv",
+        description = "+12% Rebirth Points earned per rebirth/lv",
         maxLevel = 8,
     ),
 }
 
 object RebirthCatalog {
-    const val REBIRTH_THRESHOLD = 1_000_000.0
+    const val REBIRTH_THRESHOLD = 2_500_000.0
+    const val REBIRTH_SCALE_PER_PRESTIGE = 10.0
+    const val RP_CURVE_EXPONENT = 2.2
+
     private val headStartCashTable = doubleArrayOf(
         0.0,
         50.0,
@@ -76,8 +80,20 @@ object RebirthCatalog {
     )
 
     fun rebirthUnitCost(totalRebirths: Long): Double {
-        val exponent = totalRebirths.coerceIn(0L, 30L).toDouble()
-        return REBIRTH_THRESHOLD * 3.0.pow(exponent)
+        val exponent = totalRebirths.coerceIn(0L, 25L).toDouble()
+        return REBIRTH_THRESHOLD * REBIRTH_SCALE_PER_PRESTIGE.pow(exponent)
+    }
+
+    fun moneyRequiredForBasePoints(basePoints: Long, totalRebirths: Long): Double {
+        if (basePoints <= 1L) return rebirthUnitCost(totalRebirths)
+        return ceil(rebirthUnitCost(totalRebirths) * basePoints.toDouble().pow(RP_CURVE_EXPONENT))
+    }
+
+    fun nextRpMoneyTarget(money: Double, totalRebirths: Long): Double {
+        val unit = rebirthUnitCost(totalRebirths)
+        if (money < unit) return unit
+        val curBase = floor((money / unit).pow(1.0 / RP_CURVE_EXPONENT)).toLong().coerceAtLeast(1L)
+        return moneyRequiredForBasePoints(curBase + 1L, totalRebirths)
     }
 
     fun calculateClaimablePoints(
@@ -87,13 +103,9 @@ object RebirthCatalog {
     ): Long {
         val unit = rebirthUnitCost(totalRebirths)
         if (money < unit) return 0L
-        val rawUnits = floor(money / unit)
-        val basePoints = if (rawUnits <= 10.0) {
-            rawUnits
-        } else {
-            10.0 + floor(sqrt((rawUnits - 10.0) * 10.0))
-        }
-        val insightMult = 1.0 + prestigeInsightLevel.coerceAtLeast(0) * 0.15
+        val ratio = money / unit
+        val basePoints = floor(ratio.pow(1.0 / RP_CURVE_EXPONENT)).coerceAtLeast(1.0)
+        val insightMult = 1.0 + prestigeInsightLevel.coerceAtLeast(0) * 0.12
         return floor(basePoints * insightMult).toLong().coerceAtLeast(1L)
     }
 
@@ -134,7 +146,7 @@ object RebirthCatalog {
     fun effectLabel(id: RebirthPerkId, level: Int): String {
         return when (id) {
             RebirthPerkId.GOLDEN_TOUCH -> String.format(java.util.Locale.US, "%.1fx global", goldenTouchMultiplier(level))
-            RebirthPerkId.SUPER_SPRINGS -> if (level == 0) "Inactive" else "Lv1 Pad + +${String.format(java.util.Locale.US, "%.2f", level * 0.25)}x"
+            RebirthPerkId.SUPER_SPRINGS -> if (level == 0) "Inactive" else "Pad #1 + +${String.format(java.util.Locale.US, "%.2f", level * 0.25)}x"
             RebirthPerkId.TURBO_AUTOMATION -> if (level == 0) "Inactive" else "Lv1 Auto + +${level * 20}% spd"
             RebirthPerkId.HEAD_START -> if (level == 0) "\$10 start" else "${NumberFormatter.formatMoney(startingCashForHeadStart(level))} + Lv${startingCoinValueLevelsForHeadStart(level)} Val"
             RebirthPerkId.OFFLINE_VAULT -> "${(offlineRateFraction(level) * 100).toInt()}% offline"
@@ -142,7 +154,7 @@ object RebirthCatalog {
             RebirthPerkId.REBIRTH_DISCOUNT -> "-${((1.0 - upgradeCostMultiplier(level)) * 100).toInt()}% upgrade costs"
             RebirthPerkId.AUTO_MAGNET_BOOST -> if (level == 0) "Inactive" else "Lv1 Magnet + +${level * 12}% rad"
             RebirthPerkId.FEVER_JACKPOT -> "${UpgradeCatalog.goldenCoinMultiplier(level).toInt()}x Gold (+${level * 3}%)"
-            RebirthPerkId.PRESTIGE_INSIGHT -> "+${level * 15}% RP gained"
+            RebirthPerkId.PRESTIGE_INSIGHT -> "+${level * 12}% RP gained"
         }
     }
 }

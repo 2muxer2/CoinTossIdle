@@ -4,6 +4,8 @@ import com.cointoss.idle.model.AchievementCatalog
 import com.cointoss.idle.model.AchievementSpec
 import com.cointoss.idle.model.ActiveCoin
 import com.cointoss.idle.model.AutoZapLine
+import com.cointoss.idle.model.BouncePadInstance
+import com.cointoss.idle.model.BouncePadSide
 import com.cointoss.idle.model.BuyMode
 import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.FloatingText
@@ -16,7 +18,6 @@ import com.cointoss.idle.model.PixelParticle
 import com.cointoss.idle.model.RebirthCatalog
 import com.cointoss.idle.model.RebirthPerkId
 import com.cointoss.idle.model.SoundEvent
-import com.cointoss.idle.model.TrampolineState
 import com.cointoss.idle.model.UpgradeCatalog
 import com.cointoss.idle.model.UpgradeId
 import kotlin.math.abs
@@ -54,8 +55,7 @@ class GameEngine(
     val zapLines: MutableList<AutoZapLine> = ArrayList(12)
     val magnetPulses: MutableList<MagnetPulse> = ArrayList(8)
 
-    var trampolineSquash: Float = 0f
-        private set
+    private val padSquash = FloatArray(UpgradeCatalog.MAX_BOUNCE_PADS)
 
     var comboCount: Int = 0
         private set
@@ -93,7 +93,7 @@ class GameEngine(
             mpsSamples.clear()
             currentMps = 0.0
             comboCount = 0
-            trampolineSquash = 0f
+            padSquash.fill(0f)
         }
         syncTimersWithUpgrades()
     }
@@ -136,16 +136,16 @@ class GameEngine(
         return base * globalMultiplier(p)
     }
 
-    fun currentTrampolineState(): TrampolineState {
-        val level = progress.upgradeLevel(UpgradeId.TRAMPOLINE)
-        return TrampolineState(
-            unlocked = level > 0,
-            centerX = 0.5f,
-            widthNorm = UpgradeCatalog.trampolineWidthNorm(level),
-            yNorm = TRAMPOLINE_Y_NORM,
-            squashAmount = trampolineSquash,
-        )
+    fun activeBouncePads(): List<BouncePadInstance> {
+        val count = progress.upgradeLevel(UpgradeId.TRAMPOLINE).coerceIn(0, UpgradeCatalog.MAX_BOUNCE_PADS)
+        if (count <= 0) return emptyList()
+        return UpgradeCatalog.bouncePadSpecs(count).map { spec ->
+            spec.copy(squashAmount = padSquash[spec.index])
+        }
     }
+
+    fun padSquashAt(index: Int): Float =
+        if (index in padSquash.indices) padSquash[index] else 0f
 
     fun currentThrowCost(p: GameProgress = progress): Double =
         UpgradeCatalog.throwCost(
@@ -178,10 +178,10 @@ class GameEngine(
         val critMult = UpgradeCatalog.critMultiplier(p.perkLevel(RebirthPerkId.MEGA_CRIT))
         val expectedCritFactor = 1.0 + critChance * (critMult - 1.0)
 
-        val trampLevel = p.upgradeLevel(UpgradeId.TRAMPOLINE)
-        val expectedBounceFactor = if (trampLevel > 0) {
+        val padCount = p.upgradeLevel(UpgradeId.TRAMPOLINE).coerceIn(0, UpgradeCatalog.MAX_BOUNCE_PADS)
+        val expectedBounceFactor = if (padCount > 0) {
             UpgradeCatalog.trampolineBounceMultiplier(
-                trampLevel,
+                p.upgradeLevel(UpgradeId.BOUNCE_POWER),
                 p.perkLevel(RebirthPerkId.SUPER_SPRINGS),
             )
         } else {
@@ -380,21 +380,23 @@ class GameEngine(
         simClockSec += dt
         val events = ArrayList<SoundEvent>(4)
 
-        if (trampolineSquash > 0f) {
-            trampolineSquash = (trampolineSquash - dt * 5.5f).coerceAtLeast(0f)
+        for (i in padSquash.indices) {
+            if (padSquash[i] > 0f) {
+                padSquash[i] = (padSquash[i] - dt * 5.5f).coerceAtLeast(0f)
+            }
         }
 
         val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
         val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
 
-        val trampLevel = progress.upgradeLevel(UpgradeId.TRAMPOLINE)
-        val trampUnlocked = trampLevel > 0
-        val trampHalfW = UpgradeCatalog.trampolineWidthNorm(trampLevel) * 0.5f
+        val padCount = progress.upgradeLevel(UpgradeId.TRAMPOLINE).coerceIn(0, UpgradeCatalog.MAX_BOUNCE_PADS)
+        val activePads = if (padCount > 0) UpgradeCatalog.bouncePadSpecs(padCount) else emptyList()
+        val bouncePowerLv = progress.upgradeLevel(UpgradeId.BOUNCE_POWER)
         val trampBounceMult = UpgradeCatalog.trampolineBounceMultiplier(
-            trampLevel,
+            bouncePowerLv,
             progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
         )
-        val trampMaxBounces = UpgradeCatalog.trampolineMaxBounces(trampLevel)
+        val trampMaxBounces = UpgradeCatalog.trampolineMaxBounces(padCount, bouncePowerLv)
         val overchargeChance = UpgradeCatalog.trampolineOverchargeChance(
             progress.upgradeLevel(UpgradeId.TRAMPOLINE_OVERCHARGE),
         )
@@ -410,55 +412,59 @@ class GameEngine(
             c.y += c.vy * dt
             c.animTimer += dt * (9f + min(6f, abs(c.vy) * 2.5f))
 
-            if (c.x < 0.06f) {
-                c.x = 0.06f
-                c.vx = abs(c.vx) * 0.85f
-            } else if (c.x > 0.94f) {
-                c.x = 0.94f
-                c.vx = -abs(c.vx) * 0.85f
+            var bouncedLeftPad = false
+            var bouncedRightPad = false
+
+            if (activePads.isNotEmpty() && c.bounces < trampMaxBounces) {
+                for (pad in activePads) {
+                    if (c.bounces >= trampMaxBounces) break
+                    when (pad.side) {
+                        BouncePadSide.BOTTOM -> {
+                            if (c.vy > 0f &&
+                                prevY < pad.centerY &&
+                                c.y >= pad.centerY &&
+                                abs(c.x - pad.centerX) <= pad.spanNorm * 0.5f + 0.03f
+                            ) {
+                                c.y = pad.centerY - 0.005f
+                                c.vy = -max(1.02f, abs(c.vy) * 0.90f).coerceAtMost(1.75f)
+                                c.vx = (c.vx + (c.x - pad.centerX) * 0.60f).coerceIn(-0.55f, 0.55f)
+                                applyPadBounceReward(c, pad, trampBounceMult, overchargeChance, events)
+                            }
+                        }
+                        BouncePadSide.LEFT -> {
+                            if (c.vx < 0f &&
+                                c.x <= 0.075f &&
+                                abs(c.y - pad.centerY) <= pad.spanNorm * 0.5f + 0.035f
+                            ) {
+                                c.x = 0.078f
+                                c.vx = max(0.36f, abs(c.vx) * 1.15f).coerceAtMost(0.62f)
+                                c.vy = min(c.vy, -0.52f)
+                                bouncedLeftPad = true
+                                applyPadBounceReward(c, pad, trampBounceMult, overchargeChance, events)
+                            }
+                        }
+                        BouncePadSide.RIGHT -> {
+                            if (c.vx > 0f &&
+                                c.x >= 0.925f &&
+                                abs(c.y - pad.centerY) <= pad.spanNorm * 0.5f + 0.035f
+                            ) {
+                                c.x = 0.922f
+                                c.vx = -max(0.36f, abs(c.vx) * 1.15f).coerceAtMost(0.62f)
+                                c.vy = min(c.vy, -0.52f)
+                                bouncedRightPad = true
+                                applyPadBounceReward(c, pad, trampBounceMult, overchargeChance, events)
+                            }
+                        }
+                    }
+                }
             }
 
-            if (trampUnlocked &&
-                c.vy > 0f &&
-                prevY < TRAMPOLINE_Y_NORM &&
-                c.y >= TRAMPOLINE_Y_NORM &&
-                abs(c.x - 0.5f) <= trampHalfW + 0.03f &&
-                c.bounces < trampMaxBounces
-            ) {
-                val isSurge = overchargeChance > 0.0 && random.nextDouble() < overchargeChance
-                val actualMult = if (isSurge) trampBounceMult * 1.5 else trampBounceMult
-
-                c.y = TRAMPOLINE_Y_NORM - 0.005f
-                c.vy = -max(1.02f, abs(c.vy) * 0.90f).coerceAtMost(1.75f)
-                c.vx = (c.vx + (c.x - 0.5f) * 0.15f).coerceIn(-0.45f, 0.45f)
-                c.bounces += 1
-                c.currentValue *= actualMult
-                c.tier = CoinTier.forValue(c.currentValue)
-                trampolineSquash = 1f
-
-                spawnBurst(
-                    x = c.x,
-                    y = TRAMPOLINE_Y_NORM,
-                    colorArgb = if (isSurge) 0xFFFFD54F.toInt() else 0xFF38BDF8.toInt(),
-                    count = if (isSurge) 8 else 5,
-                )
-                if (progress.settings.floatingTextEnabled) {
-                    val multLabel = if (isSurge) {
-                        String.format(java.util.Locale.US, "SURGE x%.2g!", actualMult)
-                    } else {
-                        String.format(java.util.Locale.US, "x%.2g!", actualMult)
-                    }
-                    addFloatingText(
-                        x = c.x,
-                        y = TRAMPOLINE_Y_NORM - 0.04f,
-                        text = multLabel,
-                        colorArgb = if (isSurge) 0xFFFFD54F.toInt() else 0xFF38BDF8.toInt(),
-                        isCrit = isSurge,
-                    )
-                }
-                if (SoundEvent.TRAMPOLINE_BOING !in events) {
-                    events.add(SoundEvent.TRAMPOLINE_BOING)
-                }
+            if (!bouncedLeftPad && c.x < 0.06f) {
+                c.x = 0.06f
+                c.vx = abs(c.vx) * 0.85f
+            } else if (!bouncedRightPad && c.x > 0.94f) {
+                c.x = 0.94f
+                c.vx = -abs(c.vx) * 0.85f
             }
 
             if (c.y > 1.14f) {
@@ -557,6 +563,48 @@ class GameEngine(
         updateRollingMps()
         checkAchievements(events)
         return events
+    }
+
+    private fun applyPadBounceReward(
+        c: ActiveCoin,
+        pad: BouncePadInstance,
+        baseBounceMult: Double,
+        overchargeChance: Double,
+        events: MutableList<SoundEvent>,
+    ) {
+        val isSurge = overchargeChance > 0.0 && random.nextDouble() < overchargeChance
+        val actualMult = if (isSurge) baseBounceMult * 1.5 else baseBounceMult
+
+        c.bounces += 1
+        c.currentValue *= actualMult
+        c.tier = CoinTier.forValue(c.currentValue)
+        if (pad.index in padSquash.indices) {
+            padSquash[pad.index] = 1f
+        }
+
+        spawnBurst(
+            x = c.x,
+            y = c.y,
+            colorArgb = if (isSurge) 0xFFFFD54F.toInt() else 0xFF38BDF8.toInt(),
+            count = if (isSurge) 8 else 5,
+        )
+        if (progress.settings.floatingTextEnabled) {
+            val multLabel = if (isSurge) {
+                String.format(java.util.Locale.US, "SURGE x%.2g!", actualMult)
+            } else {
+                String.format(java.util.Locale.US, "x%.2g!", actualMult)
+            }
+            addFloatingText(
+                x = c.x,
+                y = (c.y - 0.03f).coerceIn(0.08f, 0.90f),
+                text = multLabel,
+                colorArgb = if (isSurge) 0xFFFFD54F.toInt() else 0xFF38BDF8.toInt(),
+                isCrit = isSurge,
+            )
+        }
+        if (SoundEvent.TRAMPOLINE_BOING !in events) {
+            events.add(SoundEvent.TRAMPOLINE_BOING)
+        }
     }
 
     private fun performAutoClick(events: MutableList<SoundEvent>) {
@@ -805,7 +853,7 @@ class GameEngine(
         mpsSamples.clear()
         currentMps = 0.0
         comboCount = 0
-        trampolineSquash = 0f
+        padSquash.fill(0f)
 
         progress = progress.copy(
             money = startingCash,
@@ -876,7 +924,7 @@ class GameEngine(
         mpsSamples.clear()
         currentMps = 0.0
         comboCount = 0
-        trampolineSquash = 0f
+        padSquash.fill(0f)
         lastUnlockedAchievement = null
 
         progress = GameProgress(

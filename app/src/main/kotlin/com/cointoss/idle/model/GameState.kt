@@ -90,11 +90,18 @@ class MagnetPulse(
     val maxAge: Float = 0.24f,
 )
 
-data class TrampolineState(
-    val unlocked: Boolean = false,
-    val centerX: Float = 0.5f,
-    val widthNorm: Float = 0.36f,
-    val yNorm: Float = 0.87f,
+enum class BouncePadSide {
+    BOTTOM,
+    LEFT,
+    RIGHT,
+}
+
+data class BouncePadInstance(
+    val index: Int,
+    val side: BouncePadSide,
+    val centerX: Float,
+    val centerY: Float,
+    val spanNorm: Float,
     val squashAmount: Float = 0f,
 )
 

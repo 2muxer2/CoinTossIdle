@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cointoss.idle.engine.GameEngine
 import com.cointoss.idle.model.AchievementSpec
+import com.cointoss.idle.model.BouncePadSide
 import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.NumberFormatMode
 import com.cointoss.idle.model.NumberFormatter
@@ -166,68 +167,129 @@ fun PlayfieldCanvas(
                 size = Size(w, 3f),
             )
 
-            // 4. Pixel-tiled Bounce Pad (never stretches horizontally at any width)
-            val tramp = engine.currentTrampolineState()
-            if (tramp.unlocked) {
-                val px = (min(w, h) * 0.0085f).coerceIn(2.5f, 5.5f)
-                val padW = (tramp.widthNorm * w).coerceAtLeast(px * 14f)
-                val padLeft = tramp.centerX * w - padW * 0.5f
-                val squashShift = tramp.squashAmount * px * 1.8f
-                val padTop = tramp.yNorm * h - px * 2f + squashShift
-                val matH = px * 3.2f
-                val legBaseY = tramp.yNorm * h + px * 5.2f
-
+            // 4. Pixel-tiled 9-Pad Bounce System (up to 3 bottom, 3 left, 3 right — never stretches)
+            val pads = engine.activeBouncePads()
+            if (pads.isNotEmpty()) {
+                val px = (min(w, h) * 0.0082f).coerceIn(2.4f, 5.0f)
                 val outline = Color(0xFF0F172A)
-                val matTop = if (tramp.squashAmount > 0.25f) Color(0xFF67E8F9) else Color(0xFF38BDF8)
-                val matBottom = Color(0xFF0284C7)
+                val matNormal = Color(0xFF38BDF8)
+                val matLit = Color(0xFF67E8F9)
+                val matShadow = Color(0xFF0284C7)
                 val goldStud = Color(0xFFFFD54F)
                 val bumper = Color(0xFFFB7185)
                 val steel = Color(0xFF94A3B8)
 
-                // Support springs & legs (2 outer + intermediate supports as pad widens)
-                val legCount = if (padW > w * 0.56f) 3 else 2
-                for (l in 0 until legCount) {
-                    val frac = if (legCount == 1) 0.5f else l.toFloat() / (legCount - 1).toFloat()
-                    val lx = padLeft + px * 2f + frac * (padW - px * 5.5f)
-                    val springTop = padTop + matH
-                    val springH = (legBaseY - springTop).coerceAtLeast(px)
-                    drawRect(color = outline, topLeft = Offset(lx - 1f, springTop), size = Size(px * 1.8f + 2f, springH))
-                    drawRect(color = steel, topLeft = Offset(lx, springTop), size = Size(px * 0.9f, springH))
-                    drawRect(color = bumper, topLeft = Offset(lx + px * 0.9f, springTop), size = Size(px * 0.9f, springH))
-                    drawRect(color = outline, topLeft = Offset(lx - px * 0.6f, legBaseY - px), size = Size(px * 3f, px * 1.3f))
-                }
+                for (pad in pads) {
+                    val matTopColor = if (pad.squashAmount > 0.25f) matLit else matNormal
+                    when (pad.side) {
+                        BouncePadSide.BOTTOM -> {
+                            val padW = (pad.spanNorm * w).coerceAtLeast(px * 12f)
+                            val padLeft = pad.centerX * w - padW * 0.5f
+                            val squashShift = pad.squashAmount * px * 1.8f
+                            val padTop = pad.centerY * h - px * 1.8f + squashShift
+                            val matH = px * 3.0f
+                            val legBaseY = pad.centerY * h + px * 4.5f
 
-                // Mat outline & inner cyan surface
-                drawRect(
-                    color = outline,
-                    topLeft = Offset(padLeft - px * 0.8f, padTop - px * 0.8f),
-                    size = Size(padW + px * 1.6f, matH + px * 1.6f),
-                )
-                drawRect(
-                    color = matTop,
-                    topLeft = Offset(padLeft, padTop),
-                    size = Size(padW, matH * 0.55f),
-                )
-                drawRect(
-                    color = matBottom,
-                    topLeft = Offset(padLeft, padTop + matH * 0.55f),
-                    size = Size(padW, matH * 0.45f),
-                )
-                // Crisp end-cap bumpers
-                drawRect(color = bumper, topLeft = Offset(padLeft, padTop), size = Size(px * 1.6f, matH))
-                drawRect(color = bumper, topLeft = Offset(padLeft + padW - px * 1.6f, padTop), size = Size(px * 1.6f, matH))
-                // Repeating unstretched gold studs along mat
-                var studX = padLeft + px * 3f
-                while (studX < padLeft + padW - px * 3.5f) {
-                    drawRect(color = goldStud, topLeft = Offset(studX, padTop + px * 0.5f), size = Size(px, px))
-                    studX += px * 4f
+                            for (l in 0..1) {
+                                val lx = if (l == 0) padLeft + px * 2f else padLeft + padW - px * 3.8f
+                                val springTop = padTop + matH
+                                val springH = (legBaseY - springTop).coerceAtLeast(px)
+                                drawRect(color = outline, topLeft = Offset(lx - 1f, springTop), size = Size(px * 1.8f + 2f, springH))
+                                drawRect(color = steel, topLeft = Offset(lx, springTop), size = Size(px * 0.9f, springH))
+                                drawRect(color = bumper, topLeft = Offset(lx + px * 0.9f, springTop), size = Size(px * 0.9f, springH))
+                                drawRect(color = outline, topLeft = Offset(lx - px * 0.5f, legBaseY - px), size = Size(px * 2.8f, px * 1.2f))
+                            }
+
+                            drawRect(
+                                color = outline,
+                                topLeft = Offset(padLeft - px * 0.7f, padTop - px * 0.7f),
+                                size = Size(padW + px * 1.4f, matH + px * 1.4f),
+                            )
+                            drawRect(color = matTopColor, topLeft = Offset(padLeft, padTop), size = Size(padW, matH * 0.55f))
+                            drawRect(color = matShadow, topLeft = Offset(padLeft, padTop + matH * 0.55f), size = Size(padW, matH * 0.45f))
+                            drawRect(color = bumper, topLeft = Offset(padLeft, padTop), size = Size(px * 1.5f, matH))
+                            drawRect(color = bumper, topLeft = Offset(padLeft + padW - px * 1.5f, padTop), size = Size(px * 1.5f, matH))
+
+                            var studX = padLeft + px * 2.8f
+                            while (studX < padLeft + padW - px * 3.2f) {
+                                drawRect(color = goldStud, topLeft = Offset(studX, padTop + px * 0.5f), size = Size(px, px))
+                                studX += px * 3.8f
+                            }
+                        }
+                        BouncePadSide.LEFT -> {
+                            val padH = (pad.spanNorm * h).coerceAtLeast(px * 12f)
+                            val padTop = pad.centerY * h - padH * 0.5f
+                            val squashShift = pad.squashAmount * px * 1.8f
+                            val matW = px * 3.0f
+                            val wallX = 0f
+                            val matLeft = (px * 2.8f - squashShift).coerceAtLeast(px * 1.0f)
+
+                            for (l in 0..1) {
+                                val ly = if (l == 0) padTop + px * 2f else padTop + padH - px * 3.8f
+                                val springW = (matLeft - wallX).coerceAtLeast(px)
+                                drawRect(color = outline, topLeft = Offset(wallX, ly - 1f), size = Size(springW, px * 1.8f + 2f))
+                                drawRect(color = steel, topLeft = Offset(wallX, ly), size = Size(springW, px * 0.9f))
+                                drawRect(color = bumper, topLeft = Offset(wallX, ly + px * 0.9f), size = Size(springW, px * 0.9f))
+                            }
+                            drawRect(color = outline, topLeft = Offset(wallX, padTop + px), size = Size(px * 1.2f, padH - px * 2f))
+
+                            drawRect(
+                                color = outline,
+                                topLeft = Offset(matLeft - px * 0.7f, padTop - px * 0.7f),
+                                size = Size(matW + px * 1.4f, padH + px * 1.4f),
+                            )
+                            drawRect(color = matShadow, topLeft = Offset(matLeft, padTop), size = Size(matW * 0.45f, padH))
+                            drawRect(color = matTopColor, topLeft = Offset(matLeft + matW * 0.45f, padTop), size = Size(matW * 0.55f, padH))
+                            drawRect(color = bumper, topLeft = Offset(matLeft, padTop), size = Size(matW, px * 1.5f))
+                            drawRect(color = bumper, topLeft = Offset(matLeft, padTop + padH - px * 1.5f), size = Size(matW, px * 1.5f))
+
+                            var studY = padTop + px * 2.8f
+                            while (studY < padTop + padH - px * 3.2f) {
+                                drawRect(color = goldStud, topLeft = Offset(matLeft + matW - px * 1.5f, studY), size = Size(px, px))
+                                studY += px * 3.8f
+                            }
+                        }
+                        BouncePadSide.RIGHT -> {
+                            val padH = (pad.spanNorm * h).coerceAtLeast(px * 12f)
+                            val padTop = pad.centerY * h - padH * 0.5f
+                            val squashShift = pad.squashAmount * px * 1.8f
+                            val matW = px * 3.0f
+                            val matRight = (w - px * 2.8f + squashShift).coerceAtMost(w - px * 1.0f)
+                            val matLeft = matRight - matW
+
+                            for (l in 0..1) {
+                                val ly = if (l == 0) padTop + px * 2f else padTop + padH - px * 3.8f
+                                val springW = (w - matRight).coerceAtLeast(px)
+                                drawRect(color = outline, topLeft = Offset(matRight, ly - 1f), size = Size(springW, px * 1.8f + 2f))
+                                drawRect(color = steel, topLeft = Offset(matRight, ly), size = Size(springW, px * 0.9f))
+                                drawRect(color = bumper, topLeft = Offset(matRight, ly + px * 0.9f), size = Size(springW, px * 0.9f))
+                            }
+                            drawRect(color = outline, topLeft = Offset(w - px * 1.2f, padTop + px), size = Size(px * 1.2f, padH - px * 2f))
+
+                            drawRect(
+                                color = outline,
+                                topLeft = Offset(matLeft - px * 0.7f, padTop - px * 0.7f),
+                                size = Size(matW + px * 1.4f, padH + px * 1.4f),
+                            )
+                            drawRect(color = matTopColor, topLeft = Offset(matLeft, padTop), size = Size(matW * 0.55f, padH))
+                            drawRect(color = matShadow, topLeft = Offset(matLeft + matW * 0.55f, padTop), size = Size(matW * 0.45f, padH))
+                            drawRect(color = bumper, topLeft = Offset(matLeft, padTop), size = Size(matW, px * 1.5f))
+                            drawRect(color = bumper, topLeft = Offset(matLeft, padTop + padH - px * 1.5f), size = Size(matW, px * 1.5f))
+
+                            var studY = padTop + px * 2.8f
+                            while (studY < padTop + padH - px * 3.2f) {
+                                drawRect(color = goldStud, topLeft = Offset(matLeft + px * 0.5f, studY), size = Size(px, px))
+                                studY += px * 3.8f
+                            }
+                        }
+                    }
                 }
             }
 
-            // 5. Automation corner gadgets
-            val gadgetSize = (min(w, h) * 0.11f).roundToInt().coerceIn(32, 64)
-            val autoCursorLeft = (w * 0.04f).roundToInt()
-            val autoCursorTop = (h * 0.84f).roundToInt()
+            // 5. Automation corner gadgets (tucked neatly on ground strip)
+            val gadgetSize = (min(w, h) * 0.095f).roundToInt().coerceIn(28, 56)
+            val autoCursorLeft = (w * 0.02f).roundToInt()
+            val autoCursorTop = (groundY - gadgetSize * 0.75f).roundToInt()
             val zapOrigin = Offset(
                 x = autoCursorLeft + gadgetSize * 0.55f,
                 y = autoCursorTop + gadgetSize * 0.30f,
@@ -244,7 +306,7 @@ fun PlayfieldCanvas(
             if (autoThrowerUnlocked) {
                 drawImage(
                     image = sprites.cannon,
-                    dstOffset = IntOffset((w * 0.15f).roundToInt(), (h * 0.85f).roundToInt()),
+                    dstOffset = IntOffset((w * 0.11f).roundToInt(), (groundY - gadgetSize * 0.65f).roundToInt()),
                     dstSize = IntSize(gadgetSize, gadgetSize),
                     filterQuality = FilterQuality.None,
                 )

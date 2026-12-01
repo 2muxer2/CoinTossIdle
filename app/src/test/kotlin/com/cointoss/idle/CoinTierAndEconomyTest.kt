@@ -45,7 +45,6 @@ class CoinTierAndEconomyTest {
         assertEquals(1_000.0, UpgradeCatalog.baseCoinValueForLevel(35), 0.001)
         assertEquals(1_000_000.0, UpgradeCatalog.baseCoinValueForLevel(55), 0.001)
 
-        // Late-game cost growth (1.52) keeps outpacing value growth (1.18)
         assertTrue(UpgradeCatalog.costForLevel(UpgradeId.COIN_VALUE, 55) > UpgradeCatalog.baseCoinValueForLevel(55))
         assertTrue(UpgradeCatalog.costForLevel(UpgradeId.COIN_VALUE, 80) > UpgradeCatalog.baseCoinValueForLevel(80))
     }
@@ -65,7 +64,36 @@ class CoinTierAndEconomyTest {
     }
 
     @Test
-    fun `all 14 upgrades follow 5-level sequential unlock chains`() {
+    fun `active and passive tabs are cleanly reorganized with 5-level sequential gating`() {
+        val active = UpgradeCatalog.forTab(UpgradeTab.ACTIVE)
+        val passive = UpgradeCatalog.forTab(UpgradeTab.PASSIVE)
+
+        assertEquals(
+            listOf(
+                UpgradeId.COIN_VALUE,
+                UpgradeId.COINS_PER_THROW,
+                UpgradeId.THROW_HEIGHT,
+                UpgradeId.TAP_MAGNET,
+                UpgradeId.AUTO_THROWER,
+                UpgradeId.AUTO_CLICKER,
+                UpgradeId.TRAMPOLINE,
+                UpgradeId.RAIN_SHOWER,
+            ),
+            active,
+        )
+        assertEquals(
+            listOf(
+                UpgradeId.THROW_BONUS_PCT,
+                UpgradeId.CRIT_CHANCE,
+                UpgradeId.COMBO_STREAK,
+                UpgradeId.GOLDEN_FEVER,
+                UpgradeId.THROW_DISCOUNT,
+                UpgradeId.BOUNCE_POWER,
+                UpgradeId.TRAMPOLINE_OVERCHARGE,
+            ),
+            passive,
+        )
+
         val lv4 = GameProgress(
             upgradeLevels = mapOf(
                 UpgradeId.COIN_VALUE to 4,
@@ -76,14 +104,20 @@ class CoinTierAndEconomyTest {
         assertFalse(UpgradeCatalog.isUnlocked(UpgradeId.COINS_PER_THROW, lv4))
         assertFalse(UpgradeCatalog.isUnlocked(UpgradeId.CRIT_CHANCE, lv4))
 
-        val fullUnlocked = GameProgress(
-            upgradeLevels = UpgradeId.entries.associateWith { 5 },
-        )
+        val fullUnlocked = GameProgress(upgradeLevels = UpgradeId.entries.associateWith { 5 })
         for (id in UpgradeId.entries) {
             assertTrue("${id.name} should be unlocked", UpgradeCatalog.isUnlocked(id, fullUnlocked))
         }
-        assertEquals(6, UpgradeCatalog.forTab(UpgradeTab.ACTIVE).size)
-        assertEquals(8, UpgradeCatalog.forTab(UpgradeTab.PASSIVE).size)
+    }
+
+    @Test
+    fun `bounce pad layout provides up to 9 pads with 3 bottom, 3 left, 3 right`() {
+        val pads = UpgradeCatalog.bouncePadSpecs(9)
+        assertEquals(9, pads.size)
+        assertEquals(3, pads.count { it.side == BouncePadSide.BOTTOM })
+        assertEquals(3, pads.count { it.side == BouncePadSide.LEFT })
+        assertEquals(3, pads.count { it.side == BouncePadSide.RIGHT })
+        assertEquals(9, UpgradeCatalog.bouncePadSpecs(99).size)
     }
 
     @Test
@@ -95,7 +129,6 @@ class CoinTierAndEconomyTest {
         assertEquals(1, x1.count)
         assertEquals(15.0, x1.totalCost, 0.001)
 
-        // Lv0 = 15, Lv1 = ceil(15*1.52) = 23 -> 15+23 = 38 <= 40 < 73
         val maxResult = UpgradeCatalog.computeBulkPurchase(UpgradeId.COIN_VALUE, 0, 40.0, BuyMode.MAX)
         assertEquals(2, maxResult.count)
         assertEquals(38.0, maxResult.totalCost, 0.001)

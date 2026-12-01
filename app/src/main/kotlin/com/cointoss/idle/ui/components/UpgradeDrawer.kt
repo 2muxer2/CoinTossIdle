@@ -220,6 +220,7 @@ private fun UpgradeRowCard(
         UpgradeId.GOLDEN_FEVER -> sprites.coinFront(CoinTier.ROSE_GOLD_50)
         UpgradeId.THROW_DISCOUNT -> sprites.coinFront(CoinTier.SILVER_5)
         UpgradeId.RAIN_SHOWER -> sprites.coinFront(CoinTier.DIAMOND_25K)
+        UpgradeId.BOUNCE_POWER -> sprites.trampolineSquashed
         UpgradeId.TRAMPOLINE_OVERCHARGE -> sprites.coinFront(CoinTier.COSMIC_1M)
     }
 
@@ -229,6 +230,8 @@ private fun UpgradeRowCard(
         UpgradeCatalog.formatEffectSummary(
             id = id,
             level = level,
+            padCount = progress.upgradeLevel(UpgradeId.TRAMPOLINE),
+            bouncePowerLevel = progress.upgradeLevel(UpgradeId.BOUNCE_POWER),
             superSpringsLevel = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
             turboLevel = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
             megaCritLevel = progress.perkLevel(RebirthPerkId.MEGA_CRIT),

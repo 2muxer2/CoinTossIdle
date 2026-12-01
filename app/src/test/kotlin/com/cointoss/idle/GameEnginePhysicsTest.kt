@@ -78,35 +78,77 @@ class GameEnginePhysicsTest {
     }
 
     @Test
-    fun `trampoline bounces multiply coin value and upgrade coin texture mid-air`() {
+    fun `bottom bounce pad multiplies coin value with BOUNCE_POWER and upgrades texture mid-air`() {
         val engine = GameEngine(
             GameProgress(
                 money = 50.0,
                 upgradeLevels = mapOf(
                     UpgradeId.COIN_VALUE to 0, // $2 base
-                    UpgradeId.TRAMPOLINE to 3, // 1.65x per bounce
+                    UpgradeId.TRAMPOLINE to 1, // Pad #0 (Bottom Mid at y=0.855)
+                    UpgradeId.BOUNCE_POWER to 2, // 1.30 + 2*0.20 = 1.70x per bounce
                 ),
             ),
             Random(7),
         )
         engine.tossCoins()
         val coin = engine.coins.first()
-        coin.x = 0.5f
-        coin.y = GameEngine.TRAMPOLINE_Y_NORM - 0.01f
+        coin.x = 0.50f
+        coin.y = 0.845f
+        coin.vx = 0f
         coin.vy = 0.8f
         assertEquals(CoinTier.COPPER_1, coin.tier)
 
         val events = engine.step(0.03f)
         assertTrue(SoundEvent.TRAMPOLINE_BOING in events)
         assertEquals(1, coin.bounces)
-        assertEquals(3.30, coin.currentValue, 0.01)
+        assertEquals(3.40, coin.currentValue, 0.01)
+        assertTrue(engine.padSquashAt(0) > 0f)
 
-        coin.y = GameEngine.TRAMPOLINE_Y_NORM - 0.01f
+        coin.x = 0.50f
+        coin.y = 0.845f
         coin.vy = 0.8f
         engine.step(0.03f)
         assertEquals(2, coin.bounces)
-        assertEquals(5.445, coin.currentValue, 0.01)
+        assertEquals(5.78, coin.currentValue, 0.01)
         assertEquals(CoinTier.SILVER_5, coin.tier)
+    }
+
+    @Test
+    fun `left and right wall bounce pads rebound coins across screen and multiply value`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 100.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.COIN_VALUE to 0, // $2 base
+                    UpgradeId.TRAMPOLINE to 5, // 3 bottom + Left Mid (#3) + Right Mid (#4)
+                ),
+            ),
+            Random(2),
+        )
+        engine.tossCoins()
+        val coin = engine.coins.first()
+        coin.x = 0.08f
+        coin.y = 0.50f
+        coin.vx = -0.50f
+        coin.vy = 0f
+
+        val evLeft = engine.step(0.03f)
+        assertTrue(SoundEvent.TRAMPOLINE_BOING in evLeft)
+        assertEquals(1, coin.bounces)
+        assertTrue(coin.vx > 0.30f)
+        assertTrue(engine.padSquashAt(3) > 0f)
+        assertEquals(2.60, coin.currentValue, 0.01)
+
+        coin.x = 0.92f
+        coin.y = 0.50f
+        coin.vx = 0.50f
+        coin.vy = 0f
+        val evRight = engine.step(0.03f)
+        assertTrue(SoundEvent.TRAMPOLINE_BOING in evRight)
+        assertEquals(2, coin.bounces)
+        assertTrue(coin.vx < -0.30f)
+        assertTrue(engine.padSquashAt(4) > 0f)
+        assertEquals(3.38, coin.currentValue, 0.01)
     }
 
     @Test
@@ -115,9 +157,9 @@ class GameEnginePhysicsTest {
             GameProgress(
                 money = 20.0,
                 upgradeLevels = mapOf(
-                    UpgradeId.COIN_VALUE to 5, // $5 coins
+                    UpgradeId.COIN_VALUE to 5,
                     UpgradeId.TAP_MAGNET to 2,
-                    UpgradeId.COINS_PER_THROW to 1, // 2 coins/throw -> cost $2
+                    UpgradeId.COINS_PER_THROW to 1,
                 ),
             ),
             Random(3),
@@ -143,7 +185,7 @@ class GameEnginePhysicsTest {
                 upgradeLevels = mapOf(
                     UpgradeId.AUTO_CLICKER to 10,
                     UpgradeId.TAP_MAGNET to 4,
-                    UpgradeId.COINS_PER_THROW to 2, // 3 coins
+                    UpgradeId.COINS_PER_THROW to 2,
                 ),
                 rebirthPerks = mapOf(RebirthPerkId.AUTO_MAGNET_BOOST to 2),
             ),
@@ -151,12 +193,10 @@ class GameEnginePhysicsTest {
         )
         engine.tossCoins()
         assertEquals(3, engine.coins.size)
-        // Cluster all 3 coins tightly together and hold stationary in mid-air
         engine.coins[0].apply { x = 0.50f; y = 0.45f; vx = 0f; vy = 0f }
         engine.coins[1].apply { x = 0.53f; y = 0.46f; vx = 0f; vy = 0f }
         engine.coins[2].apply { x = 0.48f; y = 0.47f; vx = 0f; vy = 0f }
 
-        // Advance simulation until Auto-Clicker fires once
         var fired = false
         repeat(60) {
             if (engine.coins.isNotEmpty()) {
@@ -191,7 +231,6 @@ class GameEnginePhysicsTest {
         assertEquals(1, engine.comboCount)
         assertTrue(engine.currentComboMultiplier() > 1.0)
 
-        // Let remaining coin fall off bottom of screen
         val c2 = engine.coins[0]
         c2.y = 1.16f
         c2.vy = 1.0f
@@ -206,19 +245,19 @@ class GameEnginePhysicsTest {
         val engine = GameEngine(
             GameProgress(
                 money = 10.0,
-                upgradeLevels = mapOf(UpgradeId.RAIN_SHOWER to 10), // every 5.4s drops 13 coins
+                upgradeLevels = mapOf(UpgradeId.RAIN_SHOWER to 10),
             ),
             Random(8),
         )
         var maxCoinsObserved = 0
         repeat(200) {
-            engine.step(0.04f) // 8 seconds; shower triggers at 5.4s
+            engine.step(0.04f)
             if (engine.coins.size > maxCoinsObserved) {
                 maxCoinsObserved = engine.coins.size
             }
         }
         assertEquals(13, maxCoinsObserved)
-        assertEquals(10.0, engine.progress.money, 0.001) // rain is free!
+        assertEquals(10.0, engine.progress.money, 0.001)
     }
 
     @Test

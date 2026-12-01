@@ -137,8 +137,14 @@ fun RebirthDialog(
                             )
                         }
 
+                        val nextRpTarget = RebirthCatalog.nextRpMoneyTarget(progress.money, progress.totalRebirths)
+                        val goalText = if (canRebirth) {
+                            "Next RP at: ${NumberFormatter.formatMoney(nextRpTarget, progress.settings.numberFormat)}"
+                        } else {
+                            "Goal: ${NumberFormatter.formatMoney(progress.money, progress.settings.numberFormat)} / ${NumberFormatter.formatMoney(unitCost, progress.settings.numberFormat)}"
+                        }
                         Text(
-                            text = "Goal: ${NumberFormatter.formatMoney(progress.money, progress.settings.numberFormat)} / ${NumberFormatter.formatMoney(unitCost, progress.settings.numberFormat)}",
+                            text = goalText,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
                             fontSize = metrics.sp(10.5f),
