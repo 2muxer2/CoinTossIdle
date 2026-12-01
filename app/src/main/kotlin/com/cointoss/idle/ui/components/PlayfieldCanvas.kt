@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.cointoss.idle.engine.GameEngine
 import com.cointoss.idle.model.AchievementSpec
 import com.cointoss.idle.model.CoinTier
+import com.cointoss.idle.model.NumberFormatMode
+import com.cointoss.idle.model.NumberFormatter
 import com.cointoss.idle.ui.pixel.PixelSpriteSheet
 import com.cointoss.idle.ui.theme.PixelButton
 import com.cointoss.idle.ui.theme.PixelIcon
@@ -53,6 +55,10 @@ fun PlayfieldCanvas(
     sprites: PixelSpriteSheet,
     coinsPerThrow: Int,
     coinTier: CoinTier,
+    throwCost: Double,
+    canAffordThrow: Boolean,
+    isEmergencyFreeToss: Boolean,
+    numberFormat: NumberFormatMode,
     autoThrowerUnlocked: Boolean,
     autoClickerUnlocked: Boolean,
     bannerAchievement: AchievementSpec?,
@@ -274,10 +280,10 @@ fun PlayfieldCanvas(
                     .padding(horizontal = metrics.s(14f), vertical = metrics.s(8f)),
             ) {
                 Text(
-                    text = "TAP SKY OR TOSS TO THROW COINS!",
+                    text = "TAP SKY OR TOSS (${NumberFormatter.formatMoney(throwCost, numberFormat)}) TO LAUNCH!",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = metrics.sp(12f),
+                    fontSize = metrics.sp(11.5f),
                     color = RetroColors.Gold,
                 )
             }
@@ -340,9 +346,16 @@ fun PlayfieldCanvas(
         }
 
         // Bottom-right retro TOSS button
+        val tossEnabled = canAffordThrow || isEmergencyFreeToss
+        val tossLabel = if (isEmergencyFreeToss) {
+            "FREE TOSS"
+        } else {
+            "TOSS x$coinsPerThrow (-${NumberFormatter.formatMoney(throwCost, numberFormat)})"
+        }
         PixelButton(
             onClick = onTossButtonClick,
-            backgroundColor = RetroColors.Gold,
+            enabled = tossEnabled,
+            backgroundColor = if (isEmergencyFreeToss) RetroColors.Cyan else RetroColors.Gold,
             highlightColor = Color(0xFFFFF8D6),
             contentPadding = PaddingValues(horizontal = metrics.s(12f), vertical = metrics.s(8f)),
             modifier = Modifier
@@ -355,11 +368,11 @@ fun PlayfieldCanvas(
             ) {
                 PixelIcon(bitmap = sprites.coinFront(coinTier), size = metrics.s(20f))
                 Text(
-                    text = "TOSS x$coinsPerThrow",
+                    text = tossLabel,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = metrics.sp(13f),
-                    color = RetroColors.BorderDark,
+                    fontSize = metrics.sp(12f),
+                    color = if (tossEnabled) RetroColors.BorderDark else RetroColors.TextMuted,
                 )
             }
         }

@@ -9,7 +9,7 @@ data class GameSettings(
 )
 
 data class GameProgress(
-    val money: Double = 0.0,
+    val money: Double = STARTING_MONEY,
     val runMoneyEarned: Double = 0.0,
     val lifetimeMoneyEarned: Double = 0.0,
     val lifetimeThrows: Long = 0L,
@@ -31,6 +31,10 @@ data class GameProgress(
 ) {
     fun upgradeLevel(id: UpgradeId): Int = upgradeLevels[id] ?: 0
     fun perkLevel(id: RebirthPerkId): Int = rebirthPerks[id] ?: 0
+
+    companion object {
+        const val STARTING_MONEY = 10.0
+    }
 }
 
 class ActiveCoin(

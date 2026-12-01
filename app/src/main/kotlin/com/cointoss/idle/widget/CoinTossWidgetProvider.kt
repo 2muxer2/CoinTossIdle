@@ -107,11 +107,14 @@ class CoinTossWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_feedback_text, arena.lastMessage)
 
             val coinsPerThrow = UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW))
-            val coinVal = WidgetArenaController.effectiveCoinValue(progress)
-            views.setTextViewText(
-                R.id.widget_btn_toss,
-                "TOSS x$coinsPerThrow (${NumberFormatter.formatMoney(coinVal, progress.settings.numberFormat)})",
-            )
+            val throwCost = WidgetArenaController.currentThrowCost(progress)
+            val allEmpty = arena.slots.all { it == null }
+            val tossText = if (progress.money < throwCost && allEmpty) {
+                "FREE TOSS (+${NumberFormatter.formatMoney(WidgetArenaController.effectiveCoinValue(progress), progress.settings.numberFormat)})"
+            } else {
+                "TOSS x$coinsPerThrow (-${NumberFormatter.formatMoney(throwCost, progress.settings.numberFormat)})"
+            }
+            views.setTextViewText(R.id.widget_btn_toss, tossText)
 
             // Open full app intent
             val openIntent = Intent(context, MainActivity::class.java).apply {

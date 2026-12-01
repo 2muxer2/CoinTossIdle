@@ -19,6 +19,7 @@ import com.cointoss.idle.model.TrampolineState
 import com.cointoss.idle.model.UpgradeCatalog
 import com.cointoss.idle.model.UpgradeId
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -127,6 +128,15 @@ class GameEngine(
         )
     }
 
+    fun currentThrowCost(p: GameProgress = progress): Double =
+        UpgradeCatalog.throwCost(
+            p.upgradeLevel(UpgradeId.COIN_VALUE),
+            p.upgradeLevel(UpgradeId.COINS_PER_THROW),
+        )
+
+    fun isFreeEmergencyToss(): Boolean =
+        progress.money < currentThrowCost() && coins.isEmpty()
+
     fun estimateTheoreticalPassiveMps(p: GameProgress = progress): Double {
         val throwInterval = UpgradeCatalog.autoThrowerIntervalSec(
             p.upgradeLevel(UpgradeId.AUTO_THROWER),
@@ -158,7 +168,9 @@ class GameEngine(
             1.0
         }
 
-        return effectiveCatchesPerSec * effectiveCoinBaseValue(p) * expectedCritFactor * expectedBounceFactor
+        val grossMps = effectiveCatchesPerSec * effectiveCoinBaseValue(p) * expectedCritFactor * expectedBounceFactor
+        val autoCostPerSec = ceil(currentThrowCost(p) * 0.5) / throwInterval
+        return (grossMps - autoCostPerSec).coerceAtLeast(0.0)
     }
 
     fun applyOfflineEarnings(nowEpochMs: Long): OfflineEarningsReport? {
@@ -190,7 +202,43 @@ class GameEngine(
 
     fun tossCoins(isAuto: Boolean = false): List<SoundEvent> {
         val events = ArrayList<SoundEvent>(2)
-        val requestedCount = UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW))
+        val cost = currentThrowCost()
+        var isEmergencyRescue = false
+
+        if (isAuto) {
+            if (progress.money < cost) {
+                return emptyList()
+            }
+            val autoCost = ceil(cost * 0.5)
+            progress = progress.copy(
+                money = (progress.money - autoCost).coerceAtLeast(0.0),
+            )
+        } else {
+            if (progress.money >= cost) {
+                progress = progress.copy(
+                    money = (progress.money - cost).coerceAtLeast(0.0),
+                )
+            } else if (coins.isEmpty()) {
+                isEmergencyRescue = true
+            } else {
+                if (progress.settings.floatingTextEnabled) {
+                    addFloatingText(
+                        x = 0.5f,
+                        y = 0.80f,
+                        text = "Need ${NumberFormatter.formatMoney(cost, progress.settings.numberFormat)}",
+                        colorArgb = 0xFFFB7185.toInt(),
+                        isCrit = false,
+                    )
+                }
+                return emptyList()
+            }
+        }
+
+        val requestedCount = if (isEmergencyRescue) {
+            1
+        } else {
+            UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW))
+        }
         val baseVal = effectiveCoinBaseValue()
         val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
         val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
@@ -539,6 +587,7 @@ class GameEngine(
     }
 
     fun buyUpgrade(id: UpgradeId, mode: BuyMode): List<SoundEvent> {
+        if (!UpgradeCatalog.isUnlocked(id, progress)) return emptyList()
         val currentLevel = progress.upgradeLevel(id)
         val result = UpgradeCatalog.computeBulkPurchase(id, currentLevel, progress.money, mode)
         if (result.count <= 0 || progress.money < result.totalCost) return emptyList()
@@ -581,7 +630,10 @@ class GameEngine(
         if (superSpringsLv > 0) startingUpgrades[UpgradeId.TRAMPOLINE] = 1
         if (turboAutoLv > 0) startingUpgrades[UpgradeId.AUTO_THROWER] = 1
 
-        val startingCash = RebirthCatalog.startingCashForHeadStart(headStartLv)
+        val startingCash = max(
+            GameProgress.STARTING_MONEY,
+            RebirthCatalog.startingCashForHeadStart(headStartLv),
+        )
 
         coins.clear()
         floatingTexts.clear()
@@ -659,6 +711,7 @@ class GameEngine(
         lastUnlockedAchievement = null
 
         progress = GameProgress(
+            money = GameProgress.STARTING_MONEY,
             settings = progress.settings,
             saveRevision = progress.saveRevision + 1L,
         )

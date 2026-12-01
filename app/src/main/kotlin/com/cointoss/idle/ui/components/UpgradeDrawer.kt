@@ -200,8 +200,10 @@ private fun UpgradeRowCard(
 ) {
     val level = progress.upgradeLevel(id)
     val isMax = level >= id.maxLevel
+    val unlocked = UpgradeCatalog.isUnlocked(id, progress)
+    val lockReason = UpgradeCatalog.lockReason(id, progress)
     val bulk = UpgradeCatalog.computeBulkPurchase(id, level, progress.money, buyMode)
-    val canBuy = !isMax && bulk.count > 0 && progress.money >= bulk.totalCost
+    val canBuy = unlocked && !isMax && bulk.count > 0 && progress.money >= bulk.totalCost
 
     val iconBitmap = when (id) {
         UpgradeId.COIN_VALUE -> sprites.coinFront(CoinTier.forValue(effectiveCoinValue))
@@ -215,18 +217,30 @@ private fun UpgradeRowCard(
         UpgradeId.THROW_BONUS_PCT -> sprites.coinFront(CoinTier.EMERALD_100)
     }
 
-    val summary = UpgradeCatalog.formatEffectSummary(
-        id = id,
-        level = level,
-        superSpringsLevel = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
-        turboLevel = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
-        megaCritLevel = progress.perkLevel(RebirthPerkId.MEGA_CRIT),
-        mode = progress.settings.numberFormat,
-    )
+    val summary = if (!unlocked && lockReason != null) {
+        lockReason
+    } else {
+        UpgradeCatalog.formatEffectSummary(
+            id = id,
+            level = level,
+            superSpringsLevel = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
+            turboLevel = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+            megaCritLevel = progress.perkLevel(RebirthPerkId.MEGA_CRIT),
+            mode = progress.settings.numberFormat,
+        )
+    }
+    val nextCoinProgress = if (unlocked && id == UpgradeId.COIN_VALUE) {
+        UpgradeCatalog.nextCoinTierProgressLabel(level)
+    } else {
+        null
+    }
+    val showUnlockProgressTag = unlocked &&
+        UpgradeCatalog.hasDependentNeedingUnlock(id) &&
+        level < UpgradeCatalog.UNLOCK_REQUIRED_LEVEL
 
     PixelPanel(
         modifier = Modifier.fillMaxWidth(),
-        backgroundColor = RetroColors.PanelMid,
+        backgroundColor = if (unlocked) RetroColors.PanelMid else RetroColors.PanelDark,
         highlightColor = if (canBuy) RetroColors.BorderLight else RetroColors.PanelDark,
         borderWidth = 2.dp,
         contentPadding = PaddingValues(horizontal = metrics.s(8f), vertical = metrics.s(6f)),
@@ -243,7 +257,7 @@ private fun UpgradeRowCard(
                 Box(
                     modifier = Modifier
                         .background(RetroColors.PanelDark)
-                        .border(1.dp, RetroColors.BorderLight)
+                        .border(1.dp, if (unlocked) RetroColors.BorderLight else RetroColors.DisabledBorder)
                         .padding(metrics.s(4f)),
                 ) {
                     PixelIcon(bitmap = iconBitmap, size = metrics.s(26f))
@@ -259,27 +273,40 @@ private fun UpgradeRowCard(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = metrics.sp(12.5f),
-                            color = RetroColors.TextLight,
+                            color = if (unlocked) RetroColors.TextLight else RetroColors.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "Lv$level",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = metrics.sp(10f),
-                            color = RetroColors.Gold,
-                        )
+                        if (unlocked) {
+                            Text(
+                                text = if (showUnlockProgressTag) "Lv$level/5" else "Lv$level",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = metrics.sp(10f),
+                                color = RetroColors.Gold,
+                            )
+                        }
                     }
                     Text(
                         text = summary,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         fontSize = metrics.sp(10.5f),
-                        color = RetroColors.Cyan,
+                        color = if (unlocked) RetroColors.Cyan else RetroColors.Rose,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (nextCoinProgress != null) {
+                        Text(
+                            text = nextCoinProgress,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = metrics.sp(9.5f),
+                            color = RetroColors.Gold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
@@ -288,12 +315,20 @@ private fun UpgradeRowCard(
             PixelButton(
                 onClick = onBuy,
                 enabled = canBuy,
-                backgroundColor = if (isMax) RetroColors.DisabledBg else RetroColors.Emerald,
+                backgroundColor = if (!unlocked || isMax) RetroColors.DisabledBg else RetroColors.Emerald,
                 highlightColor = Color(0xFFBBF7D0),
                 contentPadding = PaddingValues(horizontal = metrics.s(10f), vertical = metrics.s(6f)),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (isMax) {
+                    if (!unlocked) {
+                        Text(
+                            text = "LOCKED",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = metrics.sp(10.5f),
+                            color = RetroColors.TextMuted,
+                        )
+                    } else if (isMax) {
                         Text(
                             text = "MAXED",
                             fontFamily = FontFamily.Monospace,

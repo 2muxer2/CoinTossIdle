@@ -41,7 +41,7 @@ class RebirthAndAchievementsTest {
         assertEquals(5L, engine.progress.rebirthPoints)
         assertEquals(5L, engine.progress.totalRebirthPointsEarned)
         assertEquals(1L, engine.progress.totalRebirths)
-        assertEquals(0.0, engine.progress.money, 0.001)
+        assertEquals(10.0, engine.progress.money, 0.001)
         assertEquals(0, engine.progress.upgradeLevel(UpgradeId.AUTO_CLICKER))
         assertTrue("FIRST_REBIRTH" in engine.progress.unlockedAchievements)
         assertTrue("REBIRTH_5_POINTS" in engine.progress.unlockedAchievements)
@@ -58,18 +58,19 @@ class RebirthAndAchievementsTest {
         val baseTime = 1_700_000_000_000L
         val engine = GameEngine(
             GameProgress(
+                money = 10.0,
                 rebirthPerks = mapOf(RebirthPerkId.OFFLINE_VAULT to 2), // 50% offline
                 lastSavedEpochMs = baseTime,
                 lastObservedMps = 100.0,
             ),
         )
 
-        // 100 seconds later -> 100s * 100/s * 0.50 = $5,000
+        // 100 seconds later -> 100s * 100/s * 0.50 = $5,000 + $10 start = $5,010
         val report = engine.applyOfflineEarnings(baseTime + 100_000L)
         assertNotNull(report)
         assertEquals(100L, report!!.elapsedSeconds)
         assertEquals(5_000.0, report.earnedMoney, 0.01)
-        assertEquals(5_000.0, engine.progress.money, 0.01)
+        assertEquals(5_010.0, engine.progress.money, 0.01)
     }
 
     @Test

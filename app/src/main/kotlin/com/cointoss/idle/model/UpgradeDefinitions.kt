@@ -1,9 +1,11 @@
 package com.cointoss.idle.model
 
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.round
 
 enum class UpgradeTab {
     ACTIVE,
@@ -23,78 +25,88 @@ enum class UpgradeId(
     val baseCost: Double,
     val costGrowth: Double,
     val maxLevel: Int,
+    val prerequisite: UpgradeId? = null,
 ) {
+    COIN_VALUE(
+        tab = UpgradeTab.ACTIVE,
+        title = "Coin Value",
+        description = "Every 5 levels unlocks the next Coin Tier",
+        baseCost = 12.0,
+        costGrowth = 1.38,
+        maxLevel = 999,
+        prerequisite = null,
+    ),
     COINS_PER_THROW(
         tab = UpgradeTab.ACTIVE,
         title = "Coins / Throw",
         description = "Launch more coins each toss",
-        baseCost = 15.0,
-        costGrowth = 1.65,
+        baseCost = 65.0,
+        costGrowth = 1.85,
         maxLevel = 24,
-    ),
-    COIN_VALUE(
-        tab = UpgradeTab.ACTIVE,
-        title = "Coin Value",
-        description = "Raises base coin worth & texture",
-        baseCost = 10.0,
-        costGrowth = 1.75,
-        maxLevel = 999,
+        prerequisite = COIN_VALUE,
     ),
     THROW_HEIGHT(
         tab = UpgradeTab.ACTIVE,
         title = "High Toss",
         description = "Higher arc & extra air time",
-        baseCost = 40.0,
-        costGrowth = 1.60,
+        baseCost = 450.0,
+        costGrowth = 1.75,
         maxLevel = 15,
+        prerequisite = COINS_PER_THROW,
     ),
     TAP_MAGNET(
         tab = UpgradeTab.ACTIVE,
         title = "Tap Magnet",
         description = "Wider tap radius & cluster catch",
-        baseCost = 75.0,
-        costGrowth = 1.75,
+        baseCost = 2_500.0,
+        costGrowth = 1.90,
         maxLevel = 12,
+        prerequisite = THROW_HEIGHT,
     ),
     THROW_BONUS_PCT(
         tab = UpgradeTab.PASSIVE,
         title = "Throw Bonus +%",
-        description = "+20% value to all thrown coins",
-        baseCost = 50.0,
-        costGrowth = 1.55,
+        description = "+15% value to all thrown coins",
+        baseCost = 35.0,
+        costGrowth = 1.68,
         maxLevel = 999,
+        prerequisite = null,
     ),
     CRIT_CHANCE(
         tab = UpgradeTab.PASSIVE,
         title = "Lucky Click %",
         description = "Chance for multiplied crit cash",
-        baseCost = 120.0,
-        costGrowth = 1.65,
+        baseCost = 400.0,
+        costGrowth = 1.80,
         maxLevel = 15,
-    ),
-    AUTO_CLICKER(
-        tab = UpgradeTab.PASSIVE,
-        title = "Auto-Clicker",
-        description = "Zaps airborne coins automatically",
-        baseCost = 250.0,
-        costGrowth = 1.70,
-        maxLevel = 20,
+        prerequisite = THROW_BONUS_PCT,
     ),
     AUTO_THROWER(
         tab = UpgradeTab.PASSIVE,
         title = "Auto-Thrower",
         description = "Throws coins on a timer",
-        baseCost = 200.0,
-        costGrowth = 1.70,
+        baseCost = 2_500.0,
+        costGrowth = 1.85,
         maxLevel = 20,
+        prerequisite = CRIT_CHANCE,
+    ),
+    AUTO_CLICKER(
+        tab = UpgradeTab.PASSIVE,
+        title = "Auto-Clicker",
+        description = "Zaps airborne coins automatically",
+        baseCost = 12_000.0,
+        costGrowth = 1.90,
+        maxLevel = 20,
+        prerequisite = AUTO_THROWER,
     ),
     TRAMPOLINE(
         tab = UpgradeTab.PASSIVE,
         title = "Bounce Pad",
         description = "Bounces coins & boosts value",
-        baseCost = 500.0,
-        costGrowth = 1.85,
+        baseCost = 50_000.0,
+        costGrowth = 2.10,
         maxLevel = 15,
+        prerequisite = AUTO_CLICKER,
     ),
 }
 
@@ -104,23 +116,56 @@ data class BulkPurchaseResult(
 )
 
 object UpgradeCatalog {
-    private val coinValueSteps = doubleArrayOf(
-        1.0,
+    const val UNLOCK_REQUIRED_LEVEL = 5
+    const val LEVELS_PER_COIN_TIER = 5
+
+    private val coinTierAnchors = doubleArrayOf(
         2.0,
         5.0,
         10.0,
         25.0,
         50.0,
         100.0,
-        250.0,
         500.0,
         1_000.0,
-        2_500.0,
         5_000.0,
+        25_000.0,
+        100_000.0,
+        1_000_000.0,
+    )
+
+    private val tierOrder = arrayOf(
+        CoinTier.COPPER_1,
+        CoinTier.SILVER_5,
+        CoinTier.TEAL_10,
+        CoinTier.GOLD_25,
+        CoinTier.ROSE_GOLD_50,
+        CoinTier.EMERALD_100,
+        CoinTier.SAPPHIRE_500,
+        CoinTier.RUBY_1K,
+        CoinTier.AMETHYST_5K,
+        CoinTier.DIAMOND_25K,
+        CoinTier.OBSIDIAN_100K,
+        CoinTier.COSMIC_1M,
     )
 
     fun forTab(tab: UpgradeTab): List<UpgradeId> =
         UpgradeId.entries.filter { it.tab == tab }
+
+    fun isUnlocked(id: UpgradeId, progress: GameProgress): Boolean {
+        val prereq = id.prerequisite ?: return true
+        return progress.upgradeLevel(prereq) >= UNLOCK_REQUIRED_LEVEL || progress.upgradeLevel(id) > 0
+    }
+
+    fun lockReason(id: UpgradeId, progress: GameProgress): String? {
+        if (isUnlocked(id, progress)) return null
+        val prereq = id.prerequisite ?: return null
+        val cur = progress.upgradeLevel(prereq).coerceAtMost(UNLOCK_REQUIRED_LEVEL)
+        return "Need ${prereq.title} Lv $UNLOCK_REQUIRED_LEVEL ($cur/$UNLOCK_REQUIRED_LEVEL)"
+    }
+
+    fun hasDependentNeedingUnlock(id: UpgradeId): Boolean =
+        UpgradeId.entries.any { it.prerequisite == id }
 
     fun costForLevel(id: UpgradeId, currentLevel: Int): Double {
         return ceil(id.baseCost * id.costGrowth.pow(currentLevel))
@@ -162,16 +207,49 @@ object UpgradeCatalog {
         }
 
         if (count == 0) {
-            // Return single-level cost so UI can show how much the next level costs when unaffordable
             return BulkPurchaseResult(0, costForLevel(id, currentLevel))
         }
         return BulkPurchaseResult(count, totalCost)
     }
 
     fun baseCoinValueForLevel(level: Int): Double {
-        if (level <= 0) return coinValueSteps[0]
-        if (level < coinValueSteps.size) return coinValueSteps[level]
-        return coinValueSteps.last() * 1.65.pow(level - (coinValueSteps.size - 1))
+        if (level <= 0) return coinTierAnchors[0]
+        val maxAnchorLevel = (coinTierAnchors.size - 1) * LEVELS_PER_COIN_TIER
+        if (level >= maxAnchorLevel) {
+            return coinTierAnchors.last() * 1.32.pow(level - maxAnchorLevel)
+        }
+        val tierIdx = level / LEVELS_PER_COIN_TIER
+        val step = level % LEVELS_PER_COIN_TIER
+        if (step == 0) return coinTierAnchors[tierIdx]
+
+        val low = coinTierAnchors[tierIdx]
+        val high = coinTierAnchors[tierIdx + 1]
+        val raw = low + (high - low) * (step.toDouble() / LEVELS_PER_COIN_TIER.toDouble())
+        return if (raw < 10.0) {
+            round(raw * 4.0) / 4.0
+        } else {
+            round(raw)
+        }
+    }
+
+    fun nextCoinTierProgressLabel(coinValueLevel: Int): String? {
+        val maxAnchorLevel = (coinTierAnchors.size - 1) * LEVELS_PER_COIN_TIER
+        if (coinValueLevel >= maxAnchorLevel) return null
+        val stepInTier = coinValueLevel % LEVELS_PER_COIN_TIER
+        val nextTierIdx = (coinValueLevel / LEVELS_PER_COIN_TIER + 1).coerceAtMost(tierOrder.lastIndex)
+        val nextTier = tierOrder[nextTierIdx]
+        return "$stepInTier/$LEVELS_PER_COIN_TIER -> ${nextTier.displayName} (${NumberFormatter.formatMoney(nextTier.minValue)})"
+    }
+
+    fun throwCost(coinValueLevel: Int, coinsPerThrowLevel: Int): Double {
+        val perCoinCost = if (coinValueLevel <= 0) {
+            1.0
+        } else {
+            max(1.0, floor(baseCoinValueForLevel(coinValueLevel) * 0.25 + 0.5))
+        }
+        val coinCount = coinsPerThrowForLevel(coinsPerThrowLevel)
+        val countFactor = 1.0 + (coinCount - 1) * 0.65
+        return ceil(perCoinCost * countFactor)
     }
 
     fun coinsPerThrowForLevel(level: Int): Int = (1 + level).coerceIn(1, 25)
@@ -180,7 +258,7 @@ object UpgradeCatalog {
 
     fun tapRadiusMultiplier(level: Int): Float = 1f + level.coerceAtLeast(0) * 0.14f
 
-    fun throwBonusMultiplier(level: Int): Double = 1.0 + level.coerceAtLeast(0) * 0.20
+    fun throwBonusMultiplier(level: Int): Double = 1.0 + level.coerceAtLeast(0) * 0.15
 
     fun critChance(critLevel: Int, megaCritLevel: Int): Double {
         val raw = critLevel.coerceAtLeast(0) * 0.05 + megaCritLevel.coerceAtLeast(0) * 0.05
@@ -210,7 +288,7 @@ object UpgradeCatalog {
 
     fun trampolineBounceMultiplier(level: Int, superSpringsLevel: Int): Double {
         if (level <= 0) return 1.0
-        return 1.5 + (level - 1) * 0.25 + superSpringsLevel.coerceAtLeast(0) * 0.50
+        return 1.35 + (level - 1) * 0.15 + superSpringsLevel.coerceAtLeast(0) * 0.35
     }
 
     fun trampolineMaxBounces(level: Int): Int {
@@ -250,8 +328,8 @@ object UpgradeCatalog {
                 if (isMax) "$cur% radius (MAX)" else "$cur% -> $nxt%$cluster"
             }
             UpgradeId.THROW_BONUS_PCT -> {
-                val cur = "+${level * 20}%"
-                val nxt = "+${next * 20}%"
+                val cur = "+${level * 15}%"
+                val nxt = "+${next * 15}%"
                 "$cur -> $nxt"
             }
             UpgradeId.CRIT_CHANCE -> {

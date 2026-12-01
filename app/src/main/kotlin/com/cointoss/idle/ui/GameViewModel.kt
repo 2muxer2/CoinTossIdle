@@ -40,9 +40,12 @@ import kotlinx.coroutines.launch
 data class HudUiState(
     val progress: GameProgress = GameProgress(),
     val currentMps: Double = 0.0,
-    val effectiveCoinValue: Double = 1.0,
+    val effectiveCoinValue: Double = 2.0,
     val coinTier: CoinTier = CoinTier.COPPER_1,
     val coinsPerThrow: Int = 1,
+    val throwCost: Double = 1.0,
+    val canAffordThrow: Boolean = true,
+    val isEmergencyFreeToss: Boolean = false,
     val claimableRebirthPoints: Long = 0L,
     val buyMode: BuyMode = BuyMode.X1,
     val bannerAchievement: AchievementSpec? = null,
@@ -334,6 +337,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildHudState(): HudUiState {
         val p = engine.progress
         val effectiveVal = engine.effectiveCoinBaseValue(p)
+        val throwCost = engine.currentThrowCost(p)
         val current = _hudStateOrNull()
         return HudUiState(
             progress = p,
@@ -341,6 +345,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             effectiveCoinValue = effectiveVal,
             coinTier = CoinTier.forValue(effectiveVal),
             coinsPerThrow = UpgradeCatalog.coinsPerThrowForLevel(p.upgradeLevel(UpgradeId.COINS_PER_THROW)),
+            throwCost = throwCost,
+            canAffordThrow = p.money >= throwCost,
+            isEmergencyFreeToss = engine.isFreeEmergencyToss(),
             claimableRebirthPoints = RebirthCatalog.calculateClaimablePoints(p.money),
             buyMode = current?.buyMode ?: BuyMode.X1,
             bannerAchievement = engine.lastUnlockedAchievement,

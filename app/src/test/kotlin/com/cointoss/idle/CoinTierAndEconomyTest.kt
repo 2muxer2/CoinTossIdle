@@ -1,10 +1,17 @@
 package com.cointoss.idle.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoinTierAndEconomyTest {
+
+    @Test
+    fun `new game starts with 10 dollars`() {
+        val fresh = GameProgress()
+        assertEquals(10.0, fresh.money, 0.001)
+    }
 
     @Test
     fun `coin tier selects exact denomination textures at boundaries`() {
@@ -25,32 +32,72 @@ class CoinTierAndEconomyTest {
     }
 
     @Test
-    fun `coin value upgrade steps cleanly through requested denominations`() {
-        assertEquals(1.0, UpgradeCatalog.baseCoinValueForLevel(0), 0.001)
-        assertEquals(2.0, UpgradeCatalog.baseCoinValueForLevel(1), 0.001)
-        assertEquals(5.0, UpgradeCatalog.baseCoinValueForLevel(2), 0.001)
-        assertEquals(10.0, UpgradeCatalog.baseCoinValueForLevel(3), 0.001)
-        assertEquals(25.0, UpgradeCatalog.baseCoinValueForLevel(4), 0.001)
-        assertEquals(50.0, UpgradeCatalog.baseCoinValueForLevel(5), 0.001)
-        assertEquals(100.0, UpgradeCatalog.baseCoinValueForLevel(6), 0.001)
-        assertTrue(UpgradeCatalog.baseCoinValueForLevel(12) > 5_000.0)
+    fun `every 5 coin value upgrades advances to next coin tier`() {
+        assertEquals(2.0, UpgradeCatalog.baseCoinValueForLevel(0), 0.001)
+        assertTrue(UpgradeCatalog.baseCoinValueForLevel(1) > 2.0)
+        assertTrue(UpgradeCatalog.baseCoinValueForLevel(4) < 5.0)
+        assertEquals(5.0, UpgradeCatalog.baseCoinValueForLevel(5), 0.001)
+        assertEquals(10.0, UpgradeCatalog.baseCoinValueForLevel(10), 0.001)
+        assertEquals(25.0, UpgradeCatalog.baseCoinValueForLevel(15), 0.001)
+        assertEquals(50.0, UpgradeCatalog.baseCoinValueForLevel(20), 0.001)
+        assertEquals(100.0, UpgradeCatalog.baseCoinValueForLevel(25), 0.001)
+        assertEquals(500.0, UpgradeCatalog.baseCoinValueForLevel(30), 0.001)
+        assertEquals(1_000.0, UpgradeCatalog.baseCoinValueForLevel(35), 0.001)
+        assertEquals(1_000_000.0, UpgradeCatalog.baseCoinValueForLevel(55), 0.001)
+    }
+
+    @Test
+    fun `throw cost starts at 1 dollar and creeps up while staying profitable`() {
+        assertEquals(1.0, UpgradeCatalog.throwCost(0, 0), 0.001)
+        for (lv in 0..55) {
+            val cost = UpgradeCatalog.throwCost(lv, 0)
+            val value = UpgradeCatalog.baseCoinValueForLevel(lv)
+            assertTrue("Cost $cost should be >= 1", cost >= 1.0)
+            assertTrue("Cost $cost should remain profitable below value $value at lv $lv", cost < value)
+        }
+        assertTrue(UpgradeCatalog.throwCost(15, 3) > UpgradeCatalog.throwCost(15, 0))
+        assertTrue(UpgradeCatalog.throwCost(25, 0) > UpgradeCatalog.throwCost(10, 0))
+    }
+
+    @Test
+    fun `upgrades require 5 levels in prerequisite before unlocking next`() {
+        val lv4 = GameProgress(
+            upgradeLevels = mapOf(
+                UpgradeId.COIN_VALUE to 4,
+                UpgradeId.THROW_BONUS_PCT to 4,
+            ),
+        )
+        assertTrue(UpgradeCatalog.isUnlocked(UpgradeId.COIN_VALUE, lv4))
+        assertFalse(UpgradeCatalog.isUnlocked(UpgradeId.COINS_PER_THROW, lv4))
+        assertFalse(UpgradeCatalog.isUnlocked(UpgradeId.CRIT_CHANCE, lv4))
+
+        val lv5 = GameProgress(
+            upgradeLevels = mapOf(
+                UpgradeId.COIN_VALUE to 5,
+                UpgradeId.THROW_BONUS_PCT to 5,
+            ),
+        )
+        assertTrue(UpgradeCatalog.isUnlocked(UpgradeId.COINS_PER_THROW, lv5))
+        assertFalse(UpgradeCatalog.isUnlocked(UpgradeId.THROW_HEIGHT, lv5))
+        assertTrue(UpgradeCatalog.isUnlocked(UpgradeId.CRIT_CHANCE, lv5))
+        assertFalse(UpgradeCatalog.isUnlocked(UpgradeId.AUTO_THROWER, lv5))
     }
 
     @Test
     fun `bulk purchase computes 1x 10x and MAX accurately`() {
         val singleCost = UpgradeCatalog.costForLevel(UpgradeId.COIN_VALUE, 0)
-        assertEquals(10.0, singleCost, 0.001)
+        assertEquals(12.0, singleCost, 0.001)
 
-        val x1 = UpgradeCatalog.computeBulkPurchase(UpgradeId.COIN_VALUE, 0, 50.0, BuyMode.X1)
+        val x1 = UpgradeCatalog.computeBulkPurchase(UpgradeId.COIN_VALUE, 0, 30.0, BuyMode.X1)
         assertEquals(1, x1.count)
-        assertEquals(10.0, x1.totalCost, 0.001)
+        assertEquals(12.0, x1.totalCost, 0.001)
 
-        // Level 0 = 10, Level 1 = ceil(17.5)=18, Level 2 = ceil(30.625)=31 -> 10+18=28 <= 50 < 59
-        val maxResult = UpgradeCatalog.computeBulkPurchase(UpgradeId.COIN_VALUE, 0, 50.0, BuyMode.MAX)
+        // Lv0 = 12, Lv1 = ceil(12*1.38) = 17, Lv2 = 23 -> 12+17 = 29 <= 30 < 52
+        val maxResult = UpgradeCatalog.computeBulkPurchase(UpgradeId.COIN_VALUE, 0, 30.0, BuyMode.MAX)
         assertEquals(2, maxResult.count)
-        assertEquals(28.0, maxResult.totalCost, 0.001)
+        assertEquals(29.0, maxResult.totalCost, 0.001)
 
-        val x10 = UpgradeCatalog.computeBulkPurchase(UpgradeId.COINS_PER_THROW, 0, 1_000_000.0, BuyMode.X10)
+        val x10 = UpgradeCatalog.computeBulkPurchase(UpgradeId.COIN_VALUE, 0, 1_000_000.0, BuyMode.X10)
         assertEquals(10, x10.count)
         assertTrue(x10.totalCost > 0.0)
     }

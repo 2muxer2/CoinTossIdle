@@ -19,6 +19,12 @@ import kotlin.random.Random
  */
 object WidgetArenaController {
 
+    fun currentThrowCost(progress: GameProgress): Double =
+        UpgradeCatalog.throwCost(
+            progress.upgradeLevel(UpgradeId.COIN_VALUE),
+            progress.upgradeLevel(UpgradeId.COINS_PER_THROW),
+        )
+
     fun effectiveCoinValue(progress: GameProgress): Double {
         val base = UpgradeCatalog.baseCoinValueForLevel(progress.upgradeLevel(UpgradeId.COIN_VALUE))
         val throwBonus = UpgradeCatalog.throwBonusMultiplier(progress.upgradeLevel(UpgradeId.THROW_BONUS_PCT))
@@ -43,10 +49,28 @@ object WidgetArenaController {
             return progress to arena.copy(lastMessage = "Tap coins first!")
         }
 
-        val coinsToLaunch = min(
-            emptyIndices.size,
-            UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW)),
-        )
+        val cost = currentThrowCost(progress)
+        val allEmpty = emptyIndices.size == WidgetArenaState.SLOT_COUNT
+        val isEmergencyRescue: Boolean
+        val moneyAfterCost: Double
+        val coinsToLaunch: Int
+
+        if (progress.money >= cost) {
+            isEmergencyRescue = false
+            moneyAfterCost = (progress.money - cost).coerceAtLeast(0.0)
+            coinsToLaunch = min(
+                emptyIndices.size,
+                UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW)),
+            )
+        } else if (allEmpty) {
+            isEmergencyRescue = true
+            moneyAfterCost = progress.money
+            coinsToLaunch = 1
+        } else {
+            val needText = NumberFormatter.formatMoney(cost, progress.settings.numberFormat)
+            return progress to arena.copy(lastMessage = "Need $needText - tap coins!")
+        }
+
         val coinValue = effectiveCoinValue(progress)
         val tier = CoinTier.forValue(coinValue)
 
@@ -60,14 +84,21 @@ object WidgetArenaController {
         }
 
         var updatedProgress = progress.copy(
+            money = moneyAfterCost,
             lifetimeThrows = progress.lifetimeThrows + 1L,
             saveRevision = progress.saveRevision + 1L,
         )
         updatedProgress = applyAchievements(updatedProgress)
 
+        val msg = if (isEmergencyRescue) {
+            "Free rescue toss!"
+        } else {
+            "Tossed ${coinsToLaunch}x (-${NumberFormatter.formatMoney(cost, updatedProgress.settings.numberFormat)})"
+        }
+
         return updatedProgress to WidgetArenaState(
             slots = mutableSlots,
-            lastMessage = "Tossed ${coinsToLaunch}x ${tier.stampText}!",
+            lastMessage = msg,
         )
     }
 
