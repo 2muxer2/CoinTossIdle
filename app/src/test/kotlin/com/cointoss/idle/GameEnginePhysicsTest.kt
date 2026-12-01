@@ -3,6 +3,7 @@ package com.cointoss.idle.engine
 import com.cointoss.idle.model.BuyMode
 import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.GameProgress
+import com.cointoss.idle.model.RebirthPerkId
 import com.cointoss.idle.model.SoundEvent
 import com.cointoss.idle.model.UpgradeId
 import org.junit.Assert.assertEquals
@@ -114,7 +115,7 @@ class GameEnginePhysicsTest {
             GameProgress(
                 money = 20.0,
                 upgradeLevels = mapOf(
-                    UpgradeId.COIN_VALUE to 5,     // $5 coins
+                    UpgradeId.COIN_VALUE to 5, // $5 coins
                     UpgradeId.TAP_MAGNET to 2,
                     UpgradeId.COINS_PER_THROW to 1, // 2 coins/throw -> cost $2
                 ),
@@ -132,6 +133,92 @@ class GameEnginePhysicsTest {
         engine.handlePlayfieldTap(0.51f, 0.51f)
         assertEquals(0, engine.coins.size)
         assertEquals(28.0, engine.progress.money, 0.001)
+    }
+
+    @Test
+    fun `auto clicker inherits Tap Magnet and collects clustered coins in one zap`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 100.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.AUTO_CLICKER to 10,
+                    UpgradeId.TAP_MAGNET to 4,
+                    UpgradeId.COINS_PER_THROW to 2, // 3 coins
+                ),
+                rebirthPerks = mapOf(RebirthPerkId.AUTO_MAGNET_BOOST to 2),
+            ),
+            Random(9),
+        )
+        engine.tossCoins()
+        assertEquals(3, engine.coins.size)
+        // Cluster all 3 coins tightly together and hold stationary in mid-air
+        engine.coins[0].apply { x = 0.50f; y = 0.45f; vx = 0f; vy = 0f }
+        engine.coins[1].apply { x = 0.53f; y = 0.46f; vx = 0f; vy = 0f }
+        engine.coins[2].apply { x = 0.48f; y = 0.47f; vx = 0f; vy = 0f }
+
+        // Advance simulation until Auto-Clicker fires once
+        var fired = false
+        repeat(60) {
+            if (engine.coins.isNotEmpty()) {
+                val ev = engine.step(0.03f)
+                if (SoundEvent.COIN_COLLECT in ev) {
+                    fired = true
+                }
+            }
+        }
+
+        assertTrue(fired)
+        assertEquals(0, engine.coins.size)
+        assertEquals(3L, engine.progress.lifetimeCoinsClicked)
+        assertTrue(engine.magnetPulses.isNotEmpty() || engine.zapLines.isNotEmpty())
+    }
+
+    @Test
+    fun `combo streak builds on catches and resets on missed coin drop`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 50.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.COMBO_STREAK to 4,
+                    UpgradeId.COINS_PER_THROW to 1,
+                ),
+            ),
+            Random(4),
+        )
+        engine.tossCoins()
+        val c1 = engine.coins[0]
+        engine.handlePlayfieldTap(c1.x, c1.y)
+        assertEquals(1, engine.comboCount)
+        assertTrue(engine.currentComboMultiplier() > 1.0)
+
+        // Let remaining coin fall off bottom of screen
+        val c2 = engine.coins[0]
+        c2.y = 1.16f
+        c2.vy = 1.0f
+        engine.step(0.03f)
+        assertEquals(0, engine.coins.size)
+        assertEquals(0, engine.comboCount)
+        assertEquals(1.0, engine.currentComboMultiplier(), 0.001)
+    }
+
+    @Test
+    fun `coin rain passive upgrade spawns free coins over time`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 10.0,
+                upgradeLevels = mapOf(UpgradeId.RAIN_SHOWER to 10), // every 5.4s drops 13 coins
+            ),
+            Random(8),
+        )
+        var maxCoinsObserved = 0
+        repeat(200) {
+            engine.step(0.04f) // 8 seconds; shower triggers at 5.4s
+            if (engine.coins.size > maxCoinsObserved) {
+                maxCoinsObserved = engine.coins.size
+            }
+        }
+        assertEquals(13, maxCoinsObserved)
+        assertEquals(10.0, engine.progress.money, 0.001) // rain is free!
     }
 
     @Test
@@ -161,7 +248,7 @@ class GameEnginePhysicsTest {
         val engine = GameEngine(
             GameProgress(
                 money = 5_000.0,
-                upgradeLevels = mapOf(UpgradeId.COINS_PER_THROW to 24), // 25 coins/throw
+                upgradeLevels = mapOf(UpgradeId.COINS_PER_THROW to 24),
             ),
             Random(5),
         )

@@ -9,6 +9,7 @@ import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.FloatingText
 import com.cointoss.idle.model.GameProgress
 import com.cointoss.idle.model.GameSettings
+import com.cointoss.idle.model.MagnetPulse
 import com.cointoss.idle.model.NumberFormatter
 import com.cointoss.idle.model.OfflineEarningsReport
 import com.cointoss.idle.model.PixelParticle
@@ -50,9 +51,13 @@ class GameEngine(
     val coins: MutableList<ActiveCoin> = ArrayList(MAX_AIRBORNE_COINS)
     val floatingTexts: MutableList<FloatingText> = ArrayList(MAX_FLOATING_TEXTS)
     val particles: MutableList<PixelParticle> = ArrayList(MAX_PARTICLES_FULL)
-    val zapLines: MutableList<AutoZapLine> = ArrayList(8)
+    val zapLines: MutableList<AutoZapLine> = ArrayList(12)
+    val magnetPulses: MutableList<MagnetPulse> = ArrayList(8)
 
     var trampolineSquash: Float = 0f
+        private set
+
+    var comboCount: Int = 0
         private set
 
     var currentMps: Double = 0.0
@@ -67,10 +72,15 @@ class GameEngine(
     private var simClockSec: Double = 0.0
     private var autoThrowTimer: Double = 0.0
     private var autoClickTimer: Double = 0.0
+    private var rainShowerTimer: Double = 0.0
     private var nextEntityId: Long = 1L
 
     private data class EarningsSample(val timeSec: Double, val amount: Double)
     private val mpsSamples = ArrayDeque<EarningsSample>(64)
+
+    init {
+        syncTimersWithUpgrades()
+    }
 
     fun replaceProgress(newProgress: GameProgress, resetTransientEntities: Boolean = false) {
         progress = newProgress
@@ -79,8 +89,10 @@ class GameEngine(
             floatingTexts.clear()
             particles.clear()
             zapLines.clear()
+            magnetPulses.clear()
             mpsSamples.clear()
             currentMps = 0.0
+            comboCount = 0
             trampolineSquash = 0f
         }
         syncTimersWithUpgrades()
@@ -102,6 +114,13 @@ class GameEngine(
             )
             dirtySinceLastSave = true
         }
+    }
+
+    fun currentComboMultiplier(p: GameProgress = progress): Double {
+        val comboLv = p.upgradeLevel(UpgradeId.COMBO_STREAK)
+        if (comboLv <= 0 || comboCount <= 0) return 1.0
+        val cap = UpgradeCatalog.comboMaxMultiplier(comboLv)
+        return min(cap, 1.0 + comboCount * 0.05)
     }
 
     fun globalMultiplier(p: GameProgress = progress): Double {
@@ -132,6 +151,7 @@ class GameEngine(
         UpgradeCatalog.throwCost(
             p.upgradeLevel(UpgradeId.COIN_VALUE),
             p.upgradeLevel(UpgradeId.COINS_PER_THROW),
+            p.upgradeLevel(UpgradeId.THROW_DISCOUNT),
         )
 
     fun isFreeEmergencyToss(): Boolean =
@@ -243,6 +263,12 @@ class GameEngine(
         val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
         val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
 
+        val goldenChance = UpgradeCatalog.goldenCoinChance(
+            progress.upgradeLevel(UpgradeId.GOLDEN_FEVER),
+            progress.perkLevel(RebirthPerkId.FEVER_JACKPOT),
+        )
+        val goldenMult = UpgradeCatalog.goldenCoinMultiplier(progress.perkLevel(RebirthPerkId.FEVER_JACKPOT))
+
         val availableSlots = (MAX_AIRBORNE_COINS - coins.size).coerceAtLeast(0)
         if (availableSlots == 0) {
             val target = coins.minByOrNull { it.bounces } ?: coins.first()
@@ -261,13 +287,13 @@ class GameEngine(
                 val jitterX = (random.nextFloat() - 0.5f) * 0.08f
                 val spawnX = (baseX + jitterX).coerceIn(0.10f, 0.90f)
 
-                // Target apex between y = 0.10 and y = 0.30; v = sqrt(2 * g * deltaY)
                 val targetApexY = 0.11f + random.nextFloat() * 0.21f
                 val deltaY = (1.03f - targetApexY).coerceAtLeast(0.55f)
                 val vy = -sqrt(2f * gravity * deltaY)
                 val vx = (0.5f - spawnX) * 0.28f + (random.nextFloat() - 0.5f) * 0.26f
 
-                val coinValue = baseVal * stackMultiplier
+                val isGolden = goldenChance > 0.0 && random.nextDouble() < goldenChance
+                val coinValue = baseVal * stackMultiplier * (if (isGolden) goldenMult else 1.0)
                 val tier = CoinTier.forValue(coinValue)
                 coins.add(
                     ActiveCoin(
@@ -282,6 +308,7 @@ class GameEngine(
                         bounces = 0,
                         animTimer = random.nextFloat() * 4f,
                         tier = tier,
+                        isGolden = isGolden,
                     ),
                 )
             }
@@ -300,6 +327,52 @@ class GameEngine(
         return events
     }
 
+    fun spawnRainShower(count: Int) {
+        if (count <= 0) return
+        val baseVal = effectiveCoinBaseValue()
+        val goldenChance = UpgradeCatalog.goldenCoinChance(
+            progress.upgradeLevel(UpgradeId.GOLDEN_FEVER),
+            progress.perkLevel(RebirthPerkId.FEVER_JACKPOT),
+        )
+        val goldenMult = UpgradeCatalog.goldenCoinMultiplier(progress.perkLevel(RebirthPerkId.FEVER_JACKPOT))
+
+        val available = (MAX_AIRBORNE_COINS - coins.size).coerceAtLeast(0)
+        val spawnCount = min(count, available)
+        if (spawnCount <= 0) return
+
+        for (i in 0 until spawnCount) {
+            val spawnX = (0.10f + random.nextFloat() * 0.80f).coerceIn(0.08f, 0.92f)
+            val isGolden = goldenChance > 0.0 && random.nextDouble() < goldenChance
+            val coinValue = baseVal * (if (isGolden) goldenMult else 1.0)
+            coins.add(
+                ActiveCoin(
+                    id = nextEntityId++,
+                    x = spawnX,
+                    y = -0.02f - random.nextFloat() * 0.12f,
+                    vx = (random.nextFloat() - 0.5f) * 0.12f,
+                    vy = 0.08f + random.nextFloat() * 0.14f,
+                    baseValue = baseVal,
+                    currentValue = coinValue,
+                    stackMultiplier = 1,
+                    bounces = 0,
+                    animTimer = random.nextFloat() * 4f,
+                    tier = CoinTier.forValue(coinValue),
+                    isGolden = isGolden,
+                ),
+            )
+        }
+
+        if (progress.settings.floatingTextEnabled) {
+            addFloatingText(
+                x = 0.5f,
+                y = 0.14f,
+                text = "COIN RAIN!",
+                colorArgb = 0xFF38BDF8.toInt(),
+                isCrit = false,
+            )
+        }
+    }
+
     fun step(dtSeconds: Float): List<SoundEvent> {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         if (dt <= 0f) return emptyList()
@@ -307,7 +380,6 @@ class GameEngine(
         simClockSec += dt
         val events = ArrayList<SoundEvent>(4)
 
-        // Decay trampoline squash
         if (trampolineSquash > 0f) {
             trampolineSquash = (trampolineSquash - dt * 5.5f).coerceAtLeast(0f)
         }
@@ -323,6 +395,9 @@ class GameEngine(
             progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
         )
         val trampMaxBounces = UpgradeCatalog.trampolineMaxBounces(trampLevel)
+        val overchargeChance = UpgradeCatalog.trampolineOverchargeChance(
+            progress.upgradeLevel(UpgradeId.TRAMPOLINE_OVERCHARGE),
+        )
 
         // Update airborne coins in-place
         var idx = coins.size - 1
@@ -335,7 +410,6 @@ class GameEngine(
             c.y += c.vy * dt
             c.animTimer += dt * (9f + min(6f, abs(c.vy) * 2.5f))
 
-            // Side wall bounces
             if (c.x < 0.06f) {
                 c.x = 0.06f
                 c.vx = abs(c.vx) * 0.85f
@@ -344,7 +418,6 @@ class GameEngine(
                 c.vx = -abs(c.vx) * 0.85f
             }
 
-            // Trampoline bounce check
             if (trampUnlocked &&
                 c.vy > 0f &&
                 prevY < TRAMPOLINE_Y_NORM &&
@@ -352,28 +425,35 @@ class GameEngine(
                 abs(c.x - 0.5f) <= trampHalfW + 0.03f &&
                 c.bounces < trampMaxBounces
             ) {
+                val isSurge = overchargeChance > 0.0 && random.nextDouble() < overchargeChance
+                val actualMult = if (isSurge) trampBounceMult * 1.5 else trampBounceMult
+
                 c.y = TRAMPOLINE_Y_NORM - 0.005f
                 c.vy = -max(1.02f, abs(c.vy) * 0.90f).coerceAtMost(1.75f)
                 c.vx = (c.vx + (c.x - 0.5f) * 0.15f).coerceIn(-0.45f, 0.45f)
                 c.bounces += 1
-                c.currentValue *= trampBounceMult
+                c.currentValue *= actualMult
                 c.tier = CoinTier.forValue(c.currentValue)
                 trampolineSquash = 1f
 
                 spawnBurst(
                     x = c.x,
                     y = TRAMPOLINE_Y_NORM,
-                    colorArgb = 0xFF38BDF8.toInt(),
-                    count = 5,
+                    colorArgb = if (isSurge) 0xFFFFD54F.toInt() else 0xFF38BDF8.toInt(),
+                    count = if (isSurge) 8 else 5,
                 )
                 if (progress.settings.floatingTextEnabled) {
-                    val multLabel = String.format(java.util.Locale.US, "x%.2g!", trampBounceMult)
+                    val multLabel = if (isSurge) {
+                        String.format(java.util.Locale.US, "SURGE x%.2g!", actualMult)
+                    } else {
+                        String.format(java.util.Locale.US, "x%.2g!", actualMult)
+                    }
                     addFloatingText(
                         x = c.x,
                         y = TRAMPOLINE_Y_NORM - 0.04f,
                         text = multLabel,
-                        colorArgb = 0xFF38BDF8.toInt(),
-                        isCrit = false,
+                        colorArgb = if (isSurge) 0xFFFFD54F.toInt() else 0xFF38BDF8.toInt(),
+                        isCrit = isSurge,
                     )
                 }
                 if (SoundEvent.TRAMPOLINE_BOING !in events) {
@@ -383,8 +463,19 @@ class GameEngine(
 
             if (c.y > 1.14f) {
                 coins.removeAt(idx)
+                comboCount = 0
             }
             idx--
+        }
+
+        // Coin Rain passive shower tick
+        val rainInterval = UpgradeCatalog.rainShowerIntervalSec(progress.upgradeLevel(UpgradeId.RAIN_SHOWER))
+        if (rainInterval != null) {
+            rainShowerTimer -= dt
+            if (rainShowerTimer <= 0.0) {
+                rainShowerTimer = rainInterval
+                spawnRainShower(UpgradeCatalog.rainShowerCoinCount(progress.upgradeLevel(UpgradeId.RAIN_SHOWER)))
+            }
         }
 
         // Auto-Thrower tick
@@ -400,7 +491,7 @@ class GameEngine(
             }
         }
 
-        // Auto-Clicker tick
+        // Auto-Clicker tick (inherits Tap Magnet cluster radius & Magnet Overdrive perk!)
         val autoClickInterval = UpgradeCatalog.autoClickerIntervalSec(
             progress.upgradeLevel(UpgradeId.AUTO_CLICKER),
             progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
@@ -409,21 +500,7 @@ class GameEngine(
             autoClickTimer -= dt
             if (autoClickTimer <= 0.0) {
                 autoClickTimer = autoClickInterval
-                val targetIndex = findBestAutoClickTargetIndex()
-                if (targetIndex >= 0) {
-                    val target = coins[targetIndex]
-                    if (zapLines.size < 8) {
-                        zapLines.add(
-                            AutoZapLine(
-                                fromX = 0.09f,
-                                fromY = 0.91f,
-                                toX = target.x,
-                                toY = target.y,
-                            ),
-                        )
-                    }
-                    collectCoinAt(targetIndex, events)
-                }
+                performAutoClick(events)
             }
         }
 
@@ -466,10 +543,70 @@ class GameEngine(
             zIdx--
         }
 
-        // Recompute rolling 5-second MPS
+        // Update magnet pulses
+        var mIdx = magnetPulses.size - 1
+        while (mIdx >= 0) {
+            val m = magnetPulses[mIdx]
+            m.age += dt
+            if (m.age >= m.maxAge) {
+                magnetPulses.removeAt(mIdx)
+            }
+            mIdx--
+        }
+
         updateRollingMps()
         checkAchievements(events)
         return events
+    }
+
+    private fun performAutoClick(events: MutableList<SoundEvent>) {
+        val targetIndex = findBestAutoClickTargetIndex()
+        if (targetIndex < 0) return
+
+        val target = coins[targetIndex]
+        val targetX = target.x
+        val targetY = target.y
+
+        val magnetLevel = progress.upgradeLevel(UpgradeId.TAP_MAGNET)
+        val magnetBoost = progress.perkLevel(RebirthPerkId.AUTO_MAGNET_BOOST)
+
+        if (magnetLevel <= 0 && magnetBoost <= 0) {
+            if (zapLines.size < 12) {
+                zapLines.add(AutoZapLine(toX = targetX, toY = targetY))
+            }
+            collectCoinAt(targetIndex, events)
+            return
+        }
+
+        val effectiveRadius = 0.085f * UpgradeCatalog.tapRadiusMultiplier(magnetLevel, magnetBoost)
+        val radiusSq = effectiveRadius * effectiveRadius
+        val matchedIndices = ArrayList<Int>(6)
+        for (i in coins.indices) {
+            val c = coins[i]
+            if (c.y !in 0.02f..0.98f) continue
+            val dx = c.x - targetX
+            val dy = c.y - targetY
+            if (dx * dx + dy * dy <= radiusSq) {
+                matchedIndices.add(i)
+            }
+        }
+        if (matchedIndices.isEmpty()) {
+            matchedIndices.add(targetIndex)
+        }
+
+        if (magnetPulses.size < 8) {
+            magnetPulses.add(MagnetPulse(x = targetX, y = targetY, radiusNorm = effectiveRadius))
+        }
+        matchedIndices.sortDescending()
+        var zapsAdded = 0
+        for (idx in matchedIndices) {
+            if (zapsAdded < 4 && zapLines.size < 12) {
+                val c = coins[idx]
+                zapLines.add(AutoZapLine(toX = c.x, toY = c.y))
+                zapsAdded++
+            }
+            collectCoinAt(idx, events)
+        }
     }
 
     fun handlePlayfieldTap(
@@ -478,7 +615,8 @@ class GameEngine(
         baseHitRadiusNorm: Float = 0.085f,
     ): List<SoundEvent> {
         val magnetLevel = progress.upgradeLevel(UpgradeId.TAP_MAGNET)
-        val effectiveRadius = baseHitRadiusNorm * UpgradeCatalog.tapRadiusMultiplier(magnetLevel)
+        val magnetBoost = progress.perkLevel(RebirthPerkId.AUTO_MAGNET_BOOST)
+        val effectiveRadius = baseHitRadiusNorm * UpgradeCatalog.tapRadiusMultiplier(magnetLevel, magnetBoost)
         val radiusSq = effectiveRadius * effectiveRadius
 
         val matchedIndices = ArrayList<Int>(4)
@@ -504,10 +642,9 @@ class GameEngine(
         }
 
         val events = ArrayList<SoundEvent>(3)
-        if (magnetLevel <= 0) {
+        if (magnetLevel <= 0 && magnetBoost <= 0) {
             collectCoinAt(closestIndex, events)
         } else {
-            // Collect descending by index so removals stay valid
             matchedIndices.sortDescending()
             for (idx in matchedIndices) {
                 collectCoinAt(idx, events)
@@ -532,13 +669,18 @@ class GameEngine(
 
     private fun collectCoinAt(index: Int, events: MutableList<SoundEvent>) {
         val coin = coins.removeAt(index)
+        if (progress.upgradeLevel(UpgradeId.COMBO_STREAK) > 0) {
+            comboCount += 1
+        }
+        val comboMult = currentComboMultiplier()
+
         val critChance = UpgradeCatalog.critChance(
             progress.upgradeLevel(UpgradeId.CRIT_CHANCE),
             progress.perkLevel(RebirthPerkId.MEGA_CRIT),
         )
         val isCrit = critChance > 0.0 && random.nextDouble() < critChance
         val critMult = if (isCrit) UpgradeCatalog.critMultiplier(progress.perkLevel(RebirthPerkId.MEGA_CRIT)) else 1.0
-        val payout = coin.currentValue * critMult
+        val payout = coin.currentValue * comboMult * critMult
 
         val newHighestTier = if (coin.tier.minValue > progress.highestTierReached.minValue) {
             coin.tier
@@ -565,18 +707,23 @@ class GameEngine(
         spawnBurst(
             x = coin.x,
             y = coin.y,
-            colorArgb = if (isCrit) 0xFFFFE066.toInt() else coin.tier.highlightColor,
-            count = if (isCrit) 10 else 6,
+            colorArgb = if (isCrit || coin.isGolden) 0xFFFFE066.toInt() else coin.tier.highlightColor,
+            count = if (isCrit || coin.isGolden) 10 else 6,
         )
         if (progress.settings.floatingTextEnabled) {
             val formatted = NumberFormatter.formatMoney(payout, progress.settings.numberFormat)
-            val label = if (isCrit) "CRIT! +$formatted" else "+$formatted"
+            val label = when {
+                isCrit && coin.isGolden -> "GOLD CRIT! +$formatted"
+                isCrit -> "CRIT! +$formatted"
+                coin.isGolden -> "GOLD! +$formatted"
+                else -> "+$formatted"
+            }
             addFloatingText(
                 x = coin.x,
                 y = coin.y - 0.02f,
                 text = label,
-                colorArgb = if (isCrit) 0xFFFFD54F.toInt() else 0xFF4ADE80.toInt(),
-                isCrit = isCrit,
+                colorArgb = if (isCrit || coin.isGolden) 0xFFFFD54F.toInt() else 0xFF4ADE80.toInt(),
+                isCrit = isCrit || coin.isGolden,
             )
         }
 
@@ -589,7 +736,8 @@ class GameEngine(
     fun buyUpgrade(id: UpgradeId, mode: BuyMode): List<SoundEvent> {
         if (!UpgradeCatalog.isUnlocked(id, progress)) return emptyList()
         val currentLevel = progress.upgradeLevel(id)
-        val result = UpgradeCatalog.computeBulkPurchase(id, currentLevel, progress.money, mode)
+        val discountLv = progress.perkLevel(RebirthPerkId.REBIRTH_DISCOUNT)
+        val result = UpgradeCatalog.computeBulkPurchase(id, currentLevel, progress.money, mode, discountLv)
         if (result.count <= 0 || progress.money < result.totalCost) return emptyList()
 
         val updatedMap = progress.upgradeLevels.toMutableMap()
@@ -602,12 +750,14 @@ class GameEngine(
         )
         dirtySinceLastSave = true
 
-        // If automation just unlocked, trigger promptly
         if (id == UpgradeId.AUTO_THROWER && currentLevel == 0) {
             autoThrowTimer = 0.15
         }
         if (id == UpgradeId.AUTO_CLICKER && currentLevel == 0) {
             autoClickTimer = 0.15
+        }
+        if (id == UpgradeId.RAIN_SHOWER && currentLevel == 0) {
+            rainShowerTimer = 1.0
         }
 
         val events = mutableListOf(SoundEvent.UPGRADE_BUY)
@@ -615,20 +765,32 @@ class GameEngine(
         return events
     }
 
-    fun canRebirth(): Boolean = RebirthCatalog.calculateClaimablePoints(progress.money) > 0L
+    fun canRebirth(): Boolean =
+        RebirthCatalog.calculateClaimablePoints(
+            progress.money,
+            progress.totalRebirths,
+            progress.perkLevel(RebirthPerkId.PRESTIGE_INSIGHT),
+        ) > 0L
 
     fun performRebirth(): Pair<Long, List<SoundEvent>> {
-        val claimable = RebirthCatalog.calculateClaimablePoints(progress.money)
+        val claimable = RebirthCatalog.calculateClaimablePoints(
+            progress.money,
+            progress.totalRebirths,
+            progress.perkLevel(RebirthPerkId.PRESTIGE_INSIGHT),
+        )
         if (claimable <= 0L) return 0L to emptyList()
 
         val headStartLv = progress.perkLevel(RebirthPerkId.HEAD_START)
         val superSpringsLv = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS)
         val turboAutoLv = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION)
+        val magnetBoostLv = progress.perkLevel(RebirthPerkId.AUTO_MAGNET_BOOST)
 
         val startingUpgrades = mutableMapOf<UpgradeId, Int>()
-        if (headStartLv > 0) startingUpgrades[UpgradeId.COIN_VALUE] = headStartLv
+        val startingCoinLv = RebirthCatalog.startingCoinValueLevelsForHeadStart(headStartLv)
+        if (startingCoinLv > 0) startingUpgrades[UpgradeId.COIN_VALUE] = startingCoinLv
         if (superSpringsLv > 0) startingUpgrades[UpgradeId.TRAMPOLINE] = 1
         if (turboAutoLv > 0) startingUpgrades[UpgradeId.AUTO_THROWER] = 1
+        if (magnetBoostLv > 0) startingUpgrades[UpgradeId.TAP_MAGNET] = 1
 
         val startingCash = max(
             GameProgress.STARTING_MONEY,
@@ -639,8 +801,10 @@ class GameEngine(
         floatingTexts.clear()
         particles.clear()
         zapLines.clear()
+        magnetPulses.clear()
         mpsSamples.clear()
         currentMps = 0.0
+        comboCount = 0
         trampolineSquash = 0f
 
         progress = progress.copy(
@@ -677,6 +841,9 @@ class GameEngine(
         if (id == RebirthPerkId.TURBO_AUTOMATION && (updatedUpgrades[UpgradeId.AUTO_THROWER] ?: 0) == 0) {
             updatedUpgrades[UpgradeId.AUTO_THROWER] = 1
         }
+        if (id == RebirthPerkId.AUTO_MAGNET_BOOST && (updatedUpgrades[UpgradeId.TAP_MAGNET] ?: 0) == 0) {
+            updatedUpgrades[UpgradeId.TAP_MAGNET] = 1
+        }
 
         progress = progress.copy(
             rebirthPoints = progress.rebirthPoints - cost,
@@ -705,8 +872,10 @@ class GameEngine(
         floatingTexts.clear()
         particles.clear()
         zapLines.clear()
+        magnetPulses.clear()
         mpsSamples.clear()
         currentMps = 0.0
+        comboCount = 0
         trampolineSquash = 0f
         lastUnlockedAchievement = null
 
@@ -717,6 +886,7 @@ class GameEngine(
         )
         autoThrowTimer = 0.0
         autoClickTimer = 0.0
+        rainShowerTimer = 0.0
         dirtySinceLastSave = true
     }
 
@@ -741,6 +911,9 @@ class GameEngine(
             progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
         )
         autoClickTimer = autoClickInterval ?: 0.0
+
+        val rainInterval = UpgradeCatalog.rainShowerIntervalSec(progress.upgradeLevel(UpgradeId.RAIN_SHOWER))
+        rainShowerTimer = rainInterval ?: 0.0
     }
 
     private fun updateRollingMps() {

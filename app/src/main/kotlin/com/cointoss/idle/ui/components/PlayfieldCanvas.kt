@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
@@ -58,6 +59,7 @@ fun PlayfieldCanvas(
     throwCost: Double,
     canAffordThrow: Boolean,
     isEmergencyFreeToss: Boolean,
+    comboMultiplier: Double,
     numberFormat: NumberFormatMode,
     autoThrowerUnlocked: Boolean,
     autoClickerUnlocked: Boolean,
@@ -164,29 +166,77 @@ fun PlayfieldCanvas(
                 size = Size(w, 3f),
             )
 
-            // 4. Trampoline (if unlocked)
+            // 4. Pixel-tiled Bounce Pad (never stretches horizontally at any width)
             val tramp = engine.currentTrampolineState()
             if (tramp.unlocked) {
-                val trampW = (tramp.widthNorm * w).roundToInt().coerceAtLeast(64)
-                val trampH = (trampW * 0.28f).roundToInt().coerceIn(22, 54)
-                val trampX = (tramp.centerX * w - trampW * 0.5f).roundToInt()
-                val squashShift = (tramp.squashAmount * 8f).roundToInt()
-                val trampY = (tramp.yNorm * h - trampH * 0.25f).roundToInt() + squashShift
-                val bmp = if (tramp.squashAmount > 0.25f) sprites.trampolineSquashed else sprites.trampolineNormal
-                drawImage(
-                    image = bmp,
-                    dstOffset = IntOffset(trampX, trampY),
-                    dstSize = IntSize(trampW, trampH),
-                    filterQuality = FilterQuality.None,
+                val px = (min(w, h) * 0.0085f).coerceIn(2.5f, 5.5f)
+                val padW = (tramp.widthNorm * w).coerceAtLeast(px * 14f)
+                val padLeft = tramp.centerX * w - padW * 0.5f
+                val squashShift = tramp.squashAmount * px * 1.8f
+                val padTop = tramp.yNorm * h - px * 2f + squashShift
+                val matH = px * 3.2f
+                val legBaseY = tramp.yNorm * h + px * 5.2f
+
+                val outline = Color(0xFF0F172A)
+                val matTop = if (tramp.squashAmount > 0.25f) Color(0xFF67E8F9) else Color(0xFF38BDF8)
+                val matBottom = Color(0xFF0284C7)
+                val goldStud = Color(0xFFFFD54F)
+                val bumper = Color(0xFFFB7185)
+                val steel = Color(0xFF94A3B8)
+
+                // Support springs & legs (2 outer + intermediate supports as pad widens)
+                val legCount = if (padW > w * 0.56f) 3 else 2
+                for (l in 0 until legCount) {
+                    val frac = if (legCount == 1) 0.5f else l.toFloat() / (legCount - 1).toFloat()
+                    val lx = padLeft + px * 2f + frac * (padW - px * 5.5f)
+                    val springTop = padTop + matH
+                    val springH = (legBaseY - springTop).coerceAtLeast(px)
+                    drawRect(color = outline, topLeft = Offset(lx - 1f, springTop), size = Size(px * 1.8f + 2f, springH))
+                    drawRect(color = steel, topLeft = Offset(lx, springTop), size = Size(px * 0.9f, springH))
+                    drawRect(color = bumper, topLeft = Offset(lx + px * 0.9f, springTop), size = Size(px * 0.9f, springH))
+                    drawRect(color = outline, topLeft = Offset(lx - px * 0.6f, legBaseY - px), size = Size(px * 3f, px * 1.3f))
+                }
+
+                // Mat outline & inner cyan surface
+                drawRect(
+                    color = outline,
+                    topLeft = Offset(padLeft - px * 0.8f, padTop - px * 0.8f),
+                    size = Size(padW + px * 1.6f, matH + px * 1.6f),
                 )
+                drawRect(
+                    color = matTop,
+                    topLeft = Offset(padLeft, padTop),
+                    size = Size(padW, matH * 0.55f),
+                )
+                drawRect(
+                    color = matBottom,
+                    topLeft = Offset(padLeft, padTop + matH * 0.55f),
+                    size = Size(padW, matH * 0.45f),
+                )
+                // Crisp end-cap bumpers
+                drawRect(color = bumper, topLeft = Offset(padLeft, padTop), size = Size(px * 1.6f, matH))
+                drawRect(color = bumper, topLeft = Offset(padLeft + padW - px * 1.6f, padTop), size = Size(px * 1.6f, matH))
+                // Repeating unstretched gold studs along mat
+                var studX = padLeft + px * 3f
+                while (studX < padLeft + padW - px * 3.5f) {
+                    drawRect(color = goldStud, topLeft = Offset(studX, padTop + px * 0.5f), size = Size(px, px))
+                    studX += px * 4f
+                }
             }
 
             // 5. Automation corner gadgets
             val gadgetSize = (min(w, h) * 0.11f).roundToInt().coerceIn(32, 64)
+            val autoCursorLeft = (w * 0.04f).roundToInt()
+            val autoCursorTop = (h * 0.84f).roundToInt()
+            val zapOrigin = Offset(
+                x = autoCursorLeft + gadgetSize * 0.55f,
+                y = autoCursorTop + gadgetSize * 0.30f,
+            )
+
             if (autoClickerUnlocked) {
                 drawImage(
                     image = sprites.autoCursor,
-                    dstOffset = IntOffset((w * 0.04f).roundToInt(), (h * 0.84f).roundToInt()),
+                    dstOffset = IntOffset(autoCursorLeft, autoCursorTop),
                     dstSize = IntSize(gadgetSize, gadgetSize),
                     filterQuality = FilterQuality.None,
                 )
@@ -200,15 +250,34 @@ fun PlayfieldCanvas(
                 )
             }
 
-            // 6. Auto-clicker pixel zap lines
+            // 6. Auto-clicker pixel zap lines & magnet pulse rings
+            for (i in engine.magnetPulses.indices) {
+                val m = engine.magnetPulses[i]
+                val progress = (m.age / m.maxAge).coerceIn(0f, 1f)
+                val alpha = (1f - progress) * 0.85f
+                val radPx = m.radiusNorm * min(w, h) * (0.45f + 0.55f * progress)
+                drawCircle(
+                    color = RetroColors.Cyan.copy(alpha = alpha),
+                    radius = radPx,
+                    center = Offset(m.x * w, m.y * h),
+                    style = Stroke(width = 3f * metrics.scale),
+                )
+            }
             for (i in engine.zapLines.indices) {
                 val z = engine.zapLines[i]
                 val alpha = (1f - z.age / z.maxAge).coerceIn(0f, 1f)
+                val targetPos = Offset(z.toX * w, z.toY * h)
                 drawLine(
                     color = RetroColors.Cyan.copy(alpha = alpha),
-                    start = Offset(z.fromX * w, z.fromY * h),
-                    end = Offset(z.toX * w, z.toY * h),
-                    strokeWidth = 4f * metrics.scale,
+                    start = zapOrigin,
+                    end = targetPos,
+                    strokeWidth = 4.5f * metrics.scale,
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = alpha * 0.9f),
+                    start = zapOrigin,
+                    end = targetPos,
+                    strokeWidth = 1.6f * metrics.scale,
                 )
             }
 
@@ -222,6 +291,13 @@ fun PlayfieldCanvas(
                 val coin = engine.coins[i]
                 val cx = (coin.x * w).roundToInt()
                 val cy = (coin.y * h).roundToInt()
+                if (coin.isGolden) {
+                    drawRect(
+                        color = RetroColors.Gold.copy(alpha = 0.40f),
+                        topLeft = Offset((cx - halfCoin - 3).toFloat(), (cy - halfCoin - 3).toFloat()),
+                        size = Size((coinSizePx + 6).toFloat(), (coinSizePx + 6).toFloat()),
+                    )
+                }
                 val frame = sprites.coinFrame(coin.tier, coin.animTimer)
                 drawImage(
                     image = frame,
@@ -267,6 +343,26 @@ fun PlayfieldCanvas(
                 floatingPaint.textSize = baseSp * density * metrics.scale
                 floatingPaint.color = (ft.colorArgb and 0x00FFFFFF) or (alpha shl 24)
                 nativeCanvas.drawText(ft.text, ft.x * w, ft.y * h, floatingPaint)
+            }
+        }
+
+        // Combo multiplier pill (top-left)
+        if (comboMultiplier > 1.005) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(metrics.s(8f))
+                    .background(RetroColors.PanelDark.copy(alpha = 0.88f))
+                    .border(2.dp, RetroColors.Gold)
+                    .padding(horizontal = metrics.s(8f), vertical = metrics.s(4f)),
+            ) {
+                Text(
+                    text = String.format(java.util.Locale.US, "COMBO %.2fx!", comboMultiplier),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = metrics.sp(11f),
+                    color = RetroColors.Gold,
+                )
             }
         }
 

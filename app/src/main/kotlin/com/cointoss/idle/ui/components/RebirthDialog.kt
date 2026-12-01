@@ -48,10 +48,15 @@ fun RebirthDialog(
     onBuyPerk: (RebirthPerkId) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val claimable = RebirthCatalog.calculateClaimablePoints(progress.money)
+    val unitCost = RebirthCatalog.rebirthUnitCost(progress.totalRebirths)
+    val claimable = RebirthCatalog.calculateClaimablePoints(
+        progress.money,
+        progress.totalRebirths,
+        progress.perkLevel(RebirthPerkId.PRESTIGE_INSIGHT),
+    )
     val canRebirth = claimable > 0L
     val passiveMult = RebirthCatalog.passiveMultiplier(progress.totalRebirthPointsEarned)
-    val progressFrac = (progress.money / RebirthCatalog.REBIRTH_THRESHOLD).coerceIn(0.0, 1.0).toFloat()
+    val progressFrac = (progress.money / unitCost).coerceIn(0.0, 1.0).toFloat()
     var confirmArmed by remember { mutableStateOf(false) }
 
     Dialog(
@@ -133,7 +138,7 @@ fun RebirthDialog(
                         }
 
                         Text(
-                            text = "Goal: ${NumberFormatter.formatMoney(progress.money, progress.settings.numberFormat)} / \$1.00M (1 RP per \$1M)",
+                            text = "Goal: ${NumberFormatter.formatMoney(progress.money, progress.settings.numberFormat)} / ${NumberFormatter.formatMoney(unitCost, progress.settings.numberFormat)}",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
                             fontSize = metrics.sp(10.5f),
@@ -167,7 +172,7 @@ fun RebirthDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = if (canRebirth) "REBIRTH FOR +$claimable RP" else "REACH \$1M TO REBIRTH",
+                                    text = if (canRebirth) "REBIRTH FOR +$claimable RP" else "REACH ${NumberFormatter.formatMoney(unitCost, progress.settings.numberFormat)} TO REBIRTH",
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = metrics.sp(12f),

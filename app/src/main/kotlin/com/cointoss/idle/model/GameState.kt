@@ -49,6 +49,7 @@ class ActiveCoin(
     var bounces: Int,
     var animTimer: Float,
     var tier: CoinTier,
+    var isGolden: Boolean = false,
 )
 
 class FloatingText(
@@ -75,12 +76,18 @@ class PixelParticle(
 )
 
 class AutoZapLine(
-    val fromX: Float,
-    val fromY: Float,
     val toX: Float,
     val toY: Float,
     var age: Float = 0f,
     val maxAge: Float = 0.16f,
+)
+
+class MagnetPulse(
+    val x: Float,
+    val y: Float,
+    val radiusNorm: Float,
+    var age: Float = 0f,
+    val maxAge: Float = 0.24f,
 )
 
 data class TrampolineState(

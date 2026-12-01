@@ -46,6 +46,8 @@ data class HudUiState(
     val throwCost: Double = 1.0,
     val canAffordThrow: Boolean = true,
     val isEmergencyFreeToss: Boolean = false,
+    val comboMultiplier: Double = 1.0,
+    val rebirthGoal: Double = RebirthCatalog.REBIRTH_THRESHOLD,
     val claimableRebirthPoints: Long = 0L,
     val buyMode: BuyMode = BuyMode.X1,
     val bannerAchievement: AchievementSpec? = null,
@@ -338,6 +340,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val p = engine.progress
         val effectiveVal = engine.effectiveCoinBaseValue(p)
         val throwCost = engine.currentThrowCost(p)
+        val rebirthGoal = RebirthCatalog.rebirthUnitCost(p.totalRebirths)
+        val claimable = RebirthCatalog.calculateClaimablePoints(
+            p.money,
+            p.totalRebirths,
+            p.perkLevel(RebirthPerkId.PRESTIGE_INSIGHT),
+        )
         val current = _hudStateOrNull()
         return HudUiState(
             progress = p,
@@ -348,7 +356,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             throwCost = throwCost,
             canAffordThrow = p.money >= throwCost,
             isEmergencyFreeToss = engine.isFreeEmergencyToss(),
-            claimableRebirthPoints = RebirthCatalog.calculateClaimablePoints(p.money),
+            comboMultiplier = engine.currentComboMultiplier(p),
+            rebirthGoal = rebirthGoal,
+            claimableRebirthPoints = claimable,
             buyMode = current?.buyMode ?: BuyMode.X1,
             bannerAchievement = engine.lastUnlockedAchievement,
             offlineReport = offlineReport,

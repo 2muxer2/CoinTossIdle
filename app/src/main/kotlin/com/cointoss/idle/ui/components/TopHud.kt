@@ -36,6 +36,7 @@ fun TopHud(
     money: Double,
     mps: Double,
     rebirthPoints: Long,
+    rebirthGoal: Double,
     claimableRebirthPoints: Long,
     unseenAchievements: Int,
     hasUpdateAvailable: Boolean,
@@ -93,7 +94,7 @@ fun TopHud(
                         )
                     }
 
-                    val rebirthProgressPct = ((money / RebirthCatalog.REBIRTH_THRESHOLD) * 100.0)
+                    val rebirthProgressPct = ((money / rebirthGoal.coerceAtLeast(1.0)) * 100.0)
                         .coerceIn(0.0, 100.0)
                         .toInt()
                     Box(

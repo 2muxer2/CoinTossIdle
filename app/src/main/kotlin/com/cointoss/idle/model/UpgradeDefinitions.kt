@@ -31,8 +31,8 @@ enum class UpgradeId(
         tab = UpgradeTab.ACTIVE,
         title = "Coin Value",
         description = "Every 5 levels unlocks the next Coin Tier",
-        baseCost = 12.0,
-        costGrowth = 1.38,
+        baseCost = 15.0,
+        costGrowth = 1.52,
         maxLevel = 999,
         prerequisite = null,
     ),
@@ -40,8 +40,8 @@ enum class UpgradeId(
         tab = UpgradeTab.ACTIVE,
         title = "Coins / Throw",
         description = "Launch more coins each toss",
-        baseCost = 65.0,
-        costGrowth = 1.85,
+        baseCost = 85.0,
+        costGrowth = 1.90,
         maxLevel = 24,
         prerequisite = COIN_VALUE,
     ),
@@ -49,26 +49,44 @@ enum class UpgradeId(
         tab = UpgradeTab.ACTIVE,
         title = "High Toss",
         description = "Higher arc & extra air time",
-        baseCost = 450.0,
-        costGrowth = 1.75,
+        baseCost = 550.0,
+        costGrowth = 1.80,
         maxLevel = 15,
         prerequisite = COINS_PER_THROW,
     ),
     TAP_MAGNET(
         tab = UpgradeTab.ACTIVE,
         title = "Tap Magnet",
-        description = "Wider tap radius & cluster catch",
-        baseCost = 2_500.0,
-        costGrowth = 1.90,
+        description = "Wider tap & auto-clicker cluster radius",
+        baseCost = 3_200.0,
+        costGrowth = 1.95,
         maxLevel = 12,
         prerequisite = THROW_HEIGHT,
+    ),
+    COMBO_STREAK(
+        tab = UpgradeTab.ACTIVE,
+        title = "Combo Streak",
+        description = "Build multiplier by catching without drops",
+        baseCost = 15_000.0,
+        costGrowth = 2.05,
+        maxLevel = 12,
+        prerequisite = TAP_MAGNET,
+    ),
+    GOLDEN_FEVER(
+        tab = UpgradeTab.ACTIVE,
+        title = "Golden Coin %",
+        description = "Chance to spawn 4x+ Golden Coins",
+        baseCost = 90_000.0,
+        costGrowth = 2.15,
+        maxLevel = 12,
+        prerequisite = COMBO_STREAK,
     ),
     THROW_BONUS_PCT(
         tab = UpgradeTab.PASSIVE,
         title = "Throw Bonus +%",
         description = "+15% value to all thrown coins",
-        baseCost = 35.0,
-        costGrowth = 1.68,
+        baseCost = 40.0,
+        costGrowth = 1.72,
         maxLevel = 999,
         prerequisite = null,
     ),
@@ -76,8 +94,8 @@ enum class UpgradeId(
         tab = UpgradeTab.PASSIVE,
         title = "Lucky Click %",
         description = "Chance for multiplied crit cash",
-        baseCost = 400.0,
-        costGrowth = 1.80,
+        baseCost = 450.0,
+        costGrowth = 1.85,
         maxLevel = 15,
         prerequisite = THROW_BONUS_PCT,
     ),
@@ -85,17 +103,17 @@ enum class UpgradeId(
         tab = UpgradeTab.PASSIVE,
         title = "Auto-Thrower",
         description = "Throws coins on a timer",
-        baseCost = 2_500.0,
-        costGrowth = 1.85,
+        baseCost = 3_000.0,
+        costGrowth = 1.90,
         maxLevel = 20,
         prerequisite = CRIT_CHANCE,
     ),
     AUTO_CLICKER(
         tab = UpgradeTab.PASSIVE,
         title = "Auto-Clicker",
-        description = "Zaps airborne coins automatically",
-        baseCost = 12_000.0,
-        costGrowth = 1.90,
+        description = "Zaps coins & inherits Tap Magnet",
+        baseCost = 14_000.0,
+        costGrowth = 1.95,
         maxLevel = 20,
         prerequisite = AUTO_THROWER,
     ),
@@ -103,10 +121,37 @@ enum class UpgradeId(
         tab = UpgradeTab.PASSIVE,
         title = "Bounce Pad",
         description = "Bounces coins & boosts value",
-        baseCost = 50_000.0,
-        costGrowth = 2.10,
+        baseCost = 55_000.0,
+        costGrowth = 2.12,
         maxLevel = 15,
         prerequisite = AUTO_CLICKER,
+    ),
+    THROW_DISCOUNT(
+        tab = UpgradeTab.PASSIVE,
+        title = "Cheap Tosses",
+        description = "Reduces coin throw cost up to 60%",
+        baseCost = 150_000.0,
+        costGrowth = 2.10,
+        maxLevel = 10,
+        prerequisite = TRAMPOLINE,
+    ),
+    RAIN_SHOWER(
+        tab = UpgradeTab.PASSIVE,
+        title = "Coin Rain",
+        description = "Periodically drops free coin showers",
+        baseCost = 450_000.0,
+        costGrowth = 2.20,
+        maxLevel = 10,
+        prerequisite = THROW_DISCOUNT,
+    ),
+    TRAMPOLINE_OVERCHARGE(
+        tab = UpgradeTab.PASSIVE,
+        title = "Super Bounce",
+        description = "Chance for 1.5x extra Surge Bounce",
+        baseCost = 1_500_000.0,
+        costGrowth = 2.30,
+        maxLevel = 10,
+        prerequisite = RAIN_SHOWER,
     ),
 }
 
@@ -167,8 +212,14 @@ object UpgradeCatalog {
     fun hasDependentNeedingUnlock(id: UpgradeId): Boolean =
         UpgradeId.entries.any { it.prerequisite == id }
 
-    fun costForLevel(id: UpgradeId, currentLevel: Int): Double {
-        return ceil(id.baseCost * id.costGrowth.pow(currentLevel))
+    fun costForLevel(
+        id: UpgradeId,
+        currentLevel: Int,
+        rebirthDiscountLevel: Int = 0,
+    ): Double {
+        val raw = id.baseCost * id.costGrowth.pow(currentLevel)
+        val discount = RebirthCatalog.upgradeCostMultiplier(rebirthDiscountLevel)
+        return max(1.0, ceil(raw * discount))
     }
 
     fun computeBulkPurchase(
@@ -176,6 +227,7 @@ object UpgradeCatalog {
         currentLevel: Int,
         money: Double,
         mode: BuyMode,
+        rebirthDiscountLevel: Int = 0,
     ): BulkPurchaseResult {
         if (currentLevel >= id.maxLevel) return BulkPurchaseResult(0, 0.0)
         val remainingLevels = id.maxLevel - currentLevel
@@ -190,7 +242,7 @@ object UpgradeCatalog {
         var levelCursor = currentLevel
 
         while (count < targetCap) {
-            val nextCost = costForLevel(id, levelCursor)
+            val nextCost = costForLevel(id, levelCursor, rebirthDiscountLevel)
             if (mode == BuyMode.X1) {
                 return if (money >= nextCost) {
                     BulkPurchaseResult(1, nextCost)
@@ -207,7 +259,7 @@ object UpgradeCatalog {
         }
 
         if (count == 0) {
-            return BulkPurchaseResult(0, costForLevel(id, currentLevel))
+            return BulkPurchaseResult(0, costForLevel(id, currentLevel, rebirthDiscountLevel))
         }
         return BulkPurchaseResult(count, totalCost)
     }
@@ -216,7 +268,7 @@ object UpgradeCatalog {
         if (level <= 0) return coinTierAnchors[0]
         val maxAnchorLevel = (coinTierAnchors.size - 1) * LEVELS_PER_COIN_TIER
         if (level >= maxAnchorLevel) {
-            return coinTierAnchors.last() * 1.32.pow(level - maxAnchorLevel)
+            return coinTierAnchors.last() * 1.18.pow(level - maxAnchorLevel)
         }
         val tierIdx = level / LEVELS_PER_COIN_TIER
         val step = level % LEVELS_PER_COIN_TIER
@@ -241,7 +293,11 @@ object UpgradeCatalog {
         return "$stepInTier/$LEVELS_PER_COIN_TIER -> ${nextTier.displayName} (${NumberFormatter.formatMoney(nextTier.minValue)})"
     }
 
-    fun throwCost(coinValueLevel: Int, coinsPerThrowLevel: Int): Double {
+    fun throwCost(
+        coinValueLevel: Int,
+        coinsPerThrowLevel: Int,
+        throwDiscountLevel: Int = 0,
+    ): Double {
         val perCoinCost = if (coinValueLevel <= 0) {
             1.0
         } else {
@@ -249,35 +305,46 @@ object UpgradeCatalog {
         }
         val coinCount = coinsPerThrowForLevel(coinsPerThrowLevel)
         val countFactor = 1.0 + (coinCount - 1) * 0.65
-        return ceil(perCoinCost * countFactor)
+        val discount = 1.0 - min(0.60, throwDiscountLevel.coerceAtLeast(0) * 0.06)
+        return max(1.0, ceil(perCoinCost * countFactor * discount))
     }
 
     fun coinsPerThrowForLevel(level: Int): Int = (1 + level).coerceIn(1, 25)
 
     fun throwHeightGravityFactor(level: Int): Float = 1f / (1f + level.coerceAtLeast(0) * 0.06f)
 
-    fun tapRadiusMultiplier(level: Int): Float = 1f + level.coerceAtLeast(0) * 0.14f
+    fun tapRadiusMultiplier(tapMagnetLevel: Int, autoMagnetBoostLevel: Int = 0): Float =
+        1f + tapMagnetLevel.coerceAtLeast(0) * 0.14f + autoMagnetBoostLevel.coerceAtLeast(0) * 0.12f
+
+    fun comboMaxMultiplier(comboLevel: Int): Double =
+        1.0 + comboLevel.coerceAtLeast(0) * 0.25
+
+    fun goldenCoinChance(goldenFeverLevel: Int, feverJackpotLevel: Int): Double =
+        min(0.80, goldenFeverLevel.coerceAtLeast(0) * 0.04 + feverJackpotLevel.coerceAtLeast(0) * 0.03)
+
+    fun goldenCoinMultiplier(feverJackpotLevel: Int): Double =
+        4.0 + feverJackpotLevel.coerceAtLeast(0) * 1.0
 
     fun throwBonusMultiplier(level: Int): Double = 1.0 + level.coerceAtLeast(0) * 0.15
 
     fun critChance(critLevel: Int, megaCritLevel: Int): Double {
-        val raw = critLevel.coerceAtLeast(0) * 0.05 + megaCritLevel.coerceAtLeast(0) * 0.05
+        val raw = critLevel.coerceAtLeast(0) * 0.05 + megaCritLevel.coerceAtLeast(0) * 0.04
         return min(0.95, raw)
     }
 
-    fun critMultiplier(megaCritLevel: Int): Double = 3.0 + megaCritLevel.coerceAtLeast(0) * 2.0
+    fun critMultiplier(megaCritLevel: Int): Double = 3.0 + megaCritLevel.coerceAtLeast(0) * 1.5
 
     fun autoClickerIntervalSec(level: Int, turboLevel: Int): Double? {
         if (level <= 0) return null
         val base = max(0.20, 2.5 * 0.87.pow(level - 1))
-        val speedFactor = 1.0 + turboLevel.coerceAtLeast(0) * 0.25
+        val speedFactor = 1.0 + turboLevel.coerceAtLeast(0) * 0.20
         return max(0.12, base / speedFactor)
     }
 
     fun autoThrowerIntervalSec(level: Int, turboLevel: Int): Double? {
         if (level <= 0) return null
         val base = max(0.35, 3.0 * 0.88.pow(level - 1))
-        val speedFactor = 1.0 + turboLevel.coerceAtLeast(0) * 0.25
+        val speedFactor = 1.0 + turboLevel.coerceAtLeast(0) * 0.20
         return max(0.18, base / speedFactor)
     }
 
@@ -288,7 +355,7 @@ object UpgradeCatalog {
 
     fun trampolineBounceMultiplier(level: Int, superSpringsLevel: Int): Double {
         if (level <= 0) return 1.0
-        return 1.35 + (level - 1) * 0.15 + superSpringsLevel.coerceAtLeast(0) * 0.35
+        return 1.35 + (level - 1) * 0.15 + superSpringsLevel.coerceAtLeast(0) * 0.25
     }
 
     fun trampolineMaxBounces(level: Int): Int {
@@ -296,12 +363,27 @@ object UpgradeCatalog {
         return min(10, 2 + (level - 1) / 2)
     }
 
+    fun rainShowerIntervalSec(level: Int): Double? {
+        if (level <= 0) return null
+        return max(5.0, 18.0 - (level - 1) * 1.4)
+    }
+
+    fun rainShowerCoinCount(level: Int): Int {
+        if (level <= 0) return 0
+        return 3 + level
+    }
+
+    fun trampolineOverchargeChance(level: Int): Double =
+        min(1.0, level.coerceAtLeast(0) * 0.10)
+
     fun formatEffectSummary(
         id: UpgradeId,
         level: Int,
         superSpringsLevel: Int = 0,
         turboLevel: Int = 0,
         megaCritLevel: Int = 0,
+        autoMagnetBoostLevel: Int = 0,
+        feverJackpotLevel: Int = 0,
         mode: NumberFormatMode = NumberFormatMode.SHORT,
     ): String {
         val next = (level + 1).coerceAtMost(id.maxLevel)
@@ -322,10 +404,25 @@ object UpgradeCatalog {
                 if (isMax) "$cur% hang (MAX)" else "$cur% -> $nxt% hang"
             }
             UpgradeId.TAP_MAGNET -> {
-                val cur = 100 + level * 14
-                val nxt = 100 + next * 14
+                val cur = (tapRadiusMultiplier(level, autoMagnetBoostLevel) * 100).toInt()
+                val nxt = (tapRadiusMultiplier(next, autoMagnetBoostLevel) * 100).toInt()
                 val cluster = if (level == 0) " + Cluster" else ""
                 if (isMax) "$cur% radius (MAX)" else "$cur% -> $nxt%$cluster"
+            }
+            UpgradeId.COMBO_STREAK -> {
+                val cur = comboMaxMultiplier(level)
+                val nxt = comboMaxMultiplier(next)
+                if (isMax) {
+                    String.format(java.util.Locale.US, "Max %.2fx (MAX)", cur)
+                } else {
+                    String.format(java.util.Locale.US, "Max %.2fx -> %.2fx", cur, nxt)
+                }
+            }
+            UpgradeId.GOLDEN_FEVER -> {
+                val cur = (goldenCoinChance(level, feverJackpotLevel) * 100).toInt()
+                val nxt = (goldenCoinChance(next, feverJackpotLevel) * 100).toInt()
+                val mult = goldenCoinMultiplier(feverJackpotLevel).toInt()
+                if (isMax) "$cur% (${mult}x) MAX" else "$cur% -> $nxt% (${mult}x)"
             }
             UpgradeId.THROW_BONUS_PCT -> {
                 val cur = "+${level * 15}%"
@@ -369,6 +466,26 @@ object UpgradeCatalog {
                     val m2 = trampolineBounceMultiplier(next, superSpringsLevel)
                     String.format(java.util.Locale.US, "%.2fx -> %.2fx (%d bnc)", m1, m2, trampolineMaxBounces(next))
                 }
+            }
+            UpgradeId.THROW_DISCOUNT -> {
+                val cur = level * 6
+                val nxt = next * 6
+                if (isMax) "-$cur% cost (MAX)" else "-$cur% -> -$nxt% cost"
+            }
+            UpgradeId.RAIN_SHOWER -> {
+                val cur = rainShowerIntervalSec(level)
+                val nxt = rainShowerIntervalSec(next)
+                when {
+                    cur == null && nxt != null -> String.format(java.util.Locale.US, "Unlock %d coins/%.1fs", rainShowerCoinCount(1), nxt)
+                    isMax && cur != null -> String.format(java.util.Locale.US, "%d coins/%.1fs MAX", rainShowerCoinCount(level), cur)
+                    cur != null && nxt != null -> String.format(java.util.Locale.US, "%d->%d / %.1fs", rainShowerCoinCount(level), rainShowerCoinCount(next), nxt)
+                    else -> ""
+                }
+            }
+            UpgradeId.TRAMPOLINE_OVERCHARGE -> {
+                val cur = (trampolineOverchargeChance(level) * 100).toInt()
+                val nxt = (trampolineOverchargeChance(next) * 100).toInt()
+                if (isMax) "$cur% surge (MAX)" else "$cur% -> $nxt% surge"
             }
         }
     }

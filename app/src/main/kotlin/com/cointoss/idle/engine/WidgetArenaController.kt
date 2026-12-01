@@ -23,6 +23,7 @@ object WidgetArenaController {
         UpgradeCatalog.throwCost(
             progress.upgradeLevel(UpgradeId.COIN_VALUE),
             progress.upgradeLevel(UpgradeId.COINS_PER_THROW),
+            progress.upgradeLevel(UpgradeId.THROW_DISCOUNT),
         )
 
     fun effectiveCoinValue(progress: GameProgress): Double {

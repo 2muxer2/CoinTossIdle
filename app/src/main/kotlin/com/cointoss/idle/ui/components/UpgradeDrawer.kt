@@ -202,7 +202,8 @@ private fun UpgradeRowCard(
     val isMax = level >= id.maxLevel
     val unlocked = UpgradeCatalog.isUnlocked(id, progress)
     val lockReason = UpgradeCatalog.lockReason(id, progress)
-    val bulk = UpgradeCatalog.computeBulkPurchase(id, level, progress.money, buyMode)
+    val discountLv = progress.perkLevel(RebirthPerkId.REBIRTH_DISCOUNT)
+    val bulk = UpgradeCatalog.computeBulkPurchase(id, level, progress.money, buyMode, discountLv)
     val canBuy = unlocked && !isMax && bulk.count > 0 && progress.money >= bulk.totalCost
 
     val iconBitmap = when (id) {
@@ -215,6 +216,11 @@ private fun UpgradeRowCard(
         UpgradeId.TAP_MAGNET -> sprites.coinFront(CoinTier.TEAL_10)
         UpgradeId.THROW_HEIGHT -> sprites.coinFront(CoinTier.SAPPHIRE_500)
         UpgradeId.THROW_BONUS_PCT -> sprites.coinFront(CoinTier.EMERALD_100)
+        UpgradeId.COMBO_STREAK -> sprites.coinFront(CoinTier.RUBY_1K)
+        UpgradeId.GOLDEN_FEVER -> sprites.coinFront(CoinTier.ROSE_GOLD_50)
+        UpgradeId.THROW_DISCOUNT -> sprites.coinFront(CoinTier.SILVER_5)
+        UpgradeId.RAIN_SHOWER -> sprites.coinFront(CoinTier.DIAMOND_25K)
+        UpgradeId.TRAMPOLINE_OVERCHARGE -> sprites.coinFront(CoinTier.COSMIC_1M)
     }
 
     val summary = if (!unlocked && lockReason != null) {
@@ -226,6 +232,8 @@ private fun UpgradeRowCard(
             superSpringsLevel = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
             turboLevel = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
             megaCritLevel = progress.perkLevel(RebirthPerkId.MEGA_CRIT),
+            autoMagnetBoostLevel = progress.perkLevel(RebirthPerkId.AUTO_MAGNET_BOOST),
+            feverJackpotLevel = progress.perkLevel(RebirthPerkId.FEVER_JACKPOT),
             mode = progress.settings.numberFormat,
         )
     }
