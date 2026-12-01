@@ -85,4 +85,96 @@ class UpdateCheckerTest {
         val res2 = GitHubReleaseParser.parseLatestRelease("{not-json", "1.0.0")
         assertTrue(res2 is UpdateCheckResult.Error)
     }
+
+    @Test
+    fun `version comparator handles beta pre-release versions properly`() {
+        assertTrue(VersionComparator.isNewerVersion("v1.2.1-beta.1", "1.2.0"))
+        assertTrue(VersionComparator.isNewerVersion("v1.2.1-beta.2", "1.2.1-beta.1"))
+        assertTrue(VersionComparator.isNewerVersion("v1.2.1-beta.10", "1.2.1-beta.2"))
+        assertTrue(VersionComparator.isNewerVersion("v1.2.1", "1.2.1-beta.2"))
+        assertFalse(VersionComparator.isNewerVersion("v1.2.0-beta.1", "1.2.0"))
+        assertFalse(VersionComparator.isNewerVersion("v1.2.1-beta.1", "1.2.1-beta.1"))
+        assertFalse(VersionComparator.isNewerVersion("v1.2.1-beta.1", "1.2.1-beta.2"))
+    }
+
+    @Test
+    fun `beta release parser selects newest beta prerelease and ignores stable and drafts`() {
+        val json = """
+            [
+              {
+                "tag_name": "v1.3.0-beta.1",
+                "name": "Draft Beta",
+                "draft": true,
+                "prerelease": true,
+                "target_commitish": "beta",
+                "assets": []
+              },
+              {
+                "tag_name": "v1.2.0",
+                "name": "Stable Release",
+                "draft": false,
+                "prerelease": false,
+                "target_commitish": "main",
+                "assets": []
+              },
+              {
+                "tag_name": "v1.2.1-beta.1",
+                "name": "Beta 1",
+                "body": "First beta",
+                "html_url": "https://github.com/2muxer2/CoinTossIdle/releases/tag/v1.2.1-beta.1",
+                "draft": false,
+                "prerelease": true,
+                "target_commitish": "beta",
+                "assets": []
+              },
+              {
+                "tag_name": "v1.2.1-beta.2",
+                "name": "Beta 2",
+                "body": "Second beta",
+                "html_url": "https://github.com/2muxer2/CoinTossIdle/releases/tag/v1.2.1-beta.2",
+                "draft": false,
+                "prerelease": true,
+                "target_commitish": "beta",
+                "assets": [
+                  {
+                    "name": "CoinTossIdle-v1.2.1-beta.2.apk",
+                    "size": 1234567,
+                    "browser_download_url": "https://github.com/2muxer2/CoinTossIdle/releases/download/v1.2.1-beta.2/CoinTossIdle-v1.2.1-beta.2.apk"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.parseLatestBetaRelease(json, "1.2.0")
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val info = (result as UpdateCheckResult.UpdateAvailable).info
+        assertTrue(info.isBeta)
+        assertEquals("1.2.1-beta.2", info.versionName)
+        assertEquals("CoinTossIdle-v1.2.1-beta.2.apk", info.apkFileName)
+
+        val upToDate = GitHubReleaseParser.parseLatestBetaRelease(json, "1.2.1-beta.2")
+        assertTrue(upToDate is UpdateCheckResult.UpToDate)
+        assertEquals("1.2.1-beta.2", (upToDate as UpdateCheckResult.UpToDate).latestVersion)
+    }
+
+    @Test
+    fun `beta release parser returns empty UpToDate when no beta releases exist`() {
+        val stableOnlyJson = """
+            [
+              {
+                "tag_name": "v1.2.0",
+                "name": "Stable Release",
+                "draft": false,
+                "prerelease": false,
+                "target_commitish": "main",
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.parseLatestBetaRelease(stableOnlyJson, "1.2.0")
+        assertTrue(result is UpdateCheckResult.UpToDate)
+        assertEquals("", (result as UpdateCheckResult.UpToDate).latestVersion)
+    }
 }

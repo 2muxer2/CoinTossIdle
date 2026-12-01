@@ -104,6 +104,7 @@ fun GameScreen(viewModel: GameViewModel) {
         onOpenUpdateDialog = viewModel::openUpdateDialog,
         onDismissUpdateDialog = viewModel::dismissUpdateDialog,
         onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+        onCheckBetaUpdates = viewModel::checkForBetaUpdates,
         onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
         onOpenGitHubReleases = viewModel::openGitHubReleasesInBrowser,
     )
@@ -134,6 +135,7 @@ fun GameContent(
     onOpenUpdateDialog: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onCheckBetaUpdates: () -> Unit,
     onDownloadAndInstallUpdate: () -> Unit,
     onOpenGitHubReleases: () -> Unit,
 ) {
@@ -312,14 +314,16 @@ fun GameContent(
                 sprites = sprites,
                 metrics = metrics,
                 isCheckingUpdates = hud.isCheckingUpdates,
+                isCheckingBetaUpdates = hud.isCheckingBetaUpdates,
                 updateStatusMessage = hud.updateStatusMessage,
                 hasUpdateAvailable = hud.availableUpdate != null,
+                hasBetaUpdateAvailable = hud.availableUpdate?.isBeta == true,
                 onCheckUpdates = onCheckUpdates,
+                onCheckBetaUpdates = onCheckBetaUpdates,
                 onOpenUpdateDialog = {
                     onCloseSettings()
                     onOpenUpdateDialog()
                 },
-                onOpenGitHubReleases = onOpenGitHubReleases,
                 onUpdateSettings = onUpdateSettings,
                 onHardReset = onHardReset,
                 onDismiss = onCloseSettings,
@@ -399,6 +403,7 @@ private fun GameContentPreview() {
             onOpenUpdateDialog = {},
             onDismissUpdateDialog = {},
             onCheckUpdates = {},
+            onCheckBetaUpdates = {},
             onDownloadAndInstallUpdate = {},
             onOpenGitHubReleases = {},
         )

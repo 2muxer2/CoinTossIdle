@@ -66,7 +66,7 @@ fun UpdateAvailableDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "UPDATE AVAILABLE!",
+                        text = if (update.isBeta) "BETA UPDATE AVAILABLE!" else "UPDATE AVAILABLE!",
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = metrics.sp(15f),

@@ -42,11 +42,13 @@ fun SettingsDialog(
     sprites: PixelSpriteSheet,
     metrics: ResponsiveMetrics,
     isCheckingUpdates: Boolean,
+    isCheckingBetaUpdates: Boolean,
     updateStatusMessage: String?,
     hasUpdateAvailable: Boolean,
+    hasBetaUpdateAvailable: Boolean,
     onCheckUpdates: () -> Unit,
+    onCheckBetaUpdates: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
-    onOpenGitHubReleases: () -> Unit,
     onUpdateSettings: ((GameSettings) -> GameSettings) -> Unit,
     onHardReset: () -> Unit,
     onDismiss: () -> Unit,
@@ -185,39 +187,46 @@ fun SettingsDialog(
                                 color = RetroColors.Emerald,
                             )
                         }
+                        val isBusyChecking = isCheckingUpdates || isCheckingBetaUpdates
+                        val hasStableUpdate = hasUpdateAvailable && !hasBetaUpdateAvailable
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(metrics.s(6f)),
                         ) {
                             PixelButton(
-                                onClick = if (hasUpdateAvailable) onOpenUpdateDialog else onCheckUpdates,
-                                enabled = !isCheckingUpdates,
-                                backgroundColor = if (hasUpdateAvailable) RetroColors.Emerald else RetroColors.PanelElevated,
+                                onClick = if (hasStableUpdate) onOpenUpdateDialog else onCheckUpdates,
+                                enabled = !isBusyChecking,
+                                backgroundColor = if (hasStableUpdate) RetroColors.Emerald else RetroColors.PanelElevated,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(
                                     text = when {
                                         isCheckingUpdates -> "CHECKING..."
-                                        hasUpdateAvailable -> "INSTALL UPDATE"
+                                        hasStableUpdate -> "INSTALL UPDATE"
                                         else -> "CHECK UPDATES"
                                     },
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = metrics.sp(10.5f),
-                                    color = if (hasUpdateAvailable) RetroColors.BorderDark else RetroColors.TextLight,
+                                    fontSize = metrics.sp(10f),
+                                    color = if (hasStableUpdate) RetroColors.BorderDark else RetroColors.TextLight,
                                 )
                             }
                             PixelButton(
-                                onClick = onOpenGitHubReleases,
-                                backgroundColor = RetroColors.PanelDark,
-                                modifier = Modifier.weight(0.75f),
+                                onClick = if (hasBetaUpdateAvailable) onOpenUpdateDialog else onCheckBetaUpdates,
+                                enabled = !isBusyChecking,
+                                backgroundColor = if (hasBetaUpdateAvailable) RetroColors.Gold else RetroColors.PanelDark,
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Text(
-                                    text = "GITHUB",
+                                    text = when {
+                                        isCheckingBetaUpdates -> "CHECKING..."
+                                        hasBetaUpdateAvailable -> "INSTALL BETA"
+                                        else -> "BETA BRANCH"
+                                    },
                                     fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = metrics.sp(10.5f),
-                                    color = RetroColors.Cyan,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = metrics.sp(10f),
+                                    color = if (hasBetaUpdateAvailable) RetroColors.BorderDark else RetroColors.Cyan,
                                 )
                             }
                         }

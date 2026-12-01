@@ -15,8 +15,25 @@ object GitHubUpdateChecker {
 
     suspend fun checkLatestRelease(
         currentVersion: String = BuildConfig.VERSION_NAME,
+    ): UpdateCheckResult = fetchAndParse(
+        apiUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}/releases/latest",
+        notFoundFallbackVersion = VersionComparator.normalize(currentVersion),
+        parse = { body -> GitHubReleaseParser.parseLatestRelease(body, currentVersion) },
+    )
+
+    suspend fun checkLatestBetaRelease(
+        currentVersion: String = BuildConfig.VERSION_NAME,
+    ): UpdateCheckResult = fetchAndParse(
+        apiUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}/releases?per_page=20",
+        notFoundFallbackVersion = "",
+        parse = { body -> GitHubReleaseParser.parseLatestBetaRelease(body, currentVersion) },
+    )
+
+    private suspend fun fetchAndParse(
+        apiUrl: String,
+        notFoundFallbackVersion: String,
+        parse: (String) -> UpdateCheckResult,
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val apiUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}/releases/latest"
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
@@ -28,13 +45,13 @@ object GitHubUpdateChecker {
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                return@withContext UpdateCheckResult.UpToDate(VersionComparator.normalize(currentVersion))
+                return@withContext UpdateCheckResult.UpToDate(notFoundFallbackVersion)
             }
             if (code !in 200..299) {
                 return@withContext UpdateCheckResult.Error("GitHub returned HTTP $code")
             }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            GitHubReleaseParser.parseLatestRelease(body, currentVersion)
+            parse(body)
         } catch (t: Throwable) {
             UpdateCheckResult.Error(t.message ?: "Network unavailable")
         } finally {

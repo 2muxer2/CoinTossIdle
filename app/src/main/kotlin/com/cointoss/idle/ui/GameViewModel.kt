@@ -58,6 +58,7 @@ data class HudUiState(
     val availableUpdate: UpdateInfo? = null,
     val showUpdateDialog: Boolean = false,
     val isCheckingUpdates: Boolean = false,
+    val isCheckingBetaUpdates: Boolean = false,
     val updateStatusMessage: String? = null,
     val updateDownloadProgress: Float? = null,
 )
@@ -87,6 +88,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var availableUpdate: UpdateInfo? = null
     private var showUpdateDialog: Boolean = false
     private var isCheckingUpdates: Boolean = false
+    private var isCheckingBetaUpdates: Boolean = false
     private var updateStatusMessage: String? = null
     private var updateDownloadProgress: Float? = null
 
@@ -219,7 +221,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForUpdates(manual: Boolean) {
-        if (isCheckingUpdates) return
+        if (isCheckingUpdates || isCheckingBetaUpdates) return
         isCheckingUpdates = true
         if (manual) {
             updateStatusMessage = "Checking GitHub..."
@@ -242,6 +244,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is UpdateCheckResult.Error -> {
                     updateStatusMessage = if (manual) "Check failed: ${result.message}" else null
+                }
+            }
+            publishHudState(force = true)
+        }
+    }
+
+    fun checkForBetaUpdates() {
+        if (isCheckingUpdates || isCheckingBetaUpdates) return
+        isCheckingBetaUpdates = true
+        updateStatusMessage = "Checking beta branch..."
+        publishHudState(force = true)
+
+        viewModelScope.launch {
+            val result = GitHubUpdateChecker.checkLatestBetaRelease()
+            isCheckingBetaUpdates = false
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    availableUpdate = result.info
+                    updateStatusMessage = "Beta v${result.info.versionName} available!"
+                    showUpdateDialog = true
+                    UpdateNotificationHelper.showUpdateNotification(getApplication(), result.info)
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    updateStatusMessage = if (result.latestVersion.isBlank()) {
+                        "No beta updates available."
+                    } else {
+                        "No newer beta update (latest: v${result.latestVersion})."
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    updateStatusMessage = "Beta check failed: ${result.message}"
                 }
             }
             publishHudState(force = true)
@@ -368,6 +401,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             availableUpdate = availableUpdate,
             showUpdateDialog = showUpdateDialog,
             isCheckingUpdates = isCheckingUpdates,
+            isCheckingBetaUpdates = isCheckingBetaUpdates,
             updateStatusMessage = updateStatusMessage,
             updateDownloadProgress = updateDownloadProgress,
         )
