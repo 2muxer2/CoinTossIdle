@@ -1,0 +1,776 @@
+package com.cointoss.idle.engine
+
+import com.cointoss.idle.model.AchievementCatalog
+import com.cointoss.idle.model.AchievementSpec
+import com.cointoss.idle.model.ActiveCoin
+import com.cointoss.idle.model.AutoZapLine
+import com.cointoss.idle.model.BuyMode
+import com.cointoss.idle.model.CoinTier
+import com.cointoss.idle.model.FloatingText
+import com.cointoss.idle.model.GameProgress
+import com.cointoss.idle.model.GameSettings
+import com.cointoss.idle.model.NumberFormatter
+import com.cointoss.idle.model.OfflineEarningsReport
+import com.cointoss.idle.model.PixelParticle
+import com.cointoss.idle.model.RebirthCatalog
+import com.cointoss.idle.model.RebirthPerkId
+import com.cointoss.idle.model.SoundEvent
+import com.cointoss.idle.model.TrampolineState
+import com.cointoss.idle.model.UpgradeCatalog
+import com.cointoss.idle.model.UpgradeId
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/**
+ * Pure-Kotlin physics, economy, automation, rebirth, and achievement simulation engine.
+ * Designed for minimal allocations per frame so it runs smoothly at 60fps on any phone or tablet.
+ */
+class GameEngine(
+    initialProgress: GameProgress = GameProgress(),
+    private val random: Random = Random.Default,
+) {
+    companion object {
+        const val MAX_AIRBORNE_COINS = 45
+        const val MAX_PARTICLES_FULL = 60
+        const val MAX_PARTICLES_REDUCED = 24
+        const val MAX_FLOATING_TEXTS = 20
+        const val TRAMPOLINE_Y_NORM = 0.87f
+        const val BASE_GRAVITY = 1.38f
+        private const val MPS_WINDOW_SECONDS = 5.0
+        private const val MAX_OFFLINE_SECONDS = 4L * 3600L
+    }
+
+    var progress: GameProgress = initialProgress
+        private set
+
+    val coins: MutableList<ActiveCoin> = ArrayList(MAX_AIRBORNE_COINS)
+    val floatingTexts: MutableList<FloatingText> = ArrayList(MAX_FLOATING_TEXTS)
+    val particles: MutableList<PixelParticle> = ArrayList(MAX_PARTICLES_FULL)
+    val zapLines: MutableList<AutoZapLine> = ArrayList(8)
+
+    var trampolineSquash: Float = 0f
+        private set
+
+    var currentMps: Double = 0.0
+        private set
+
+    var lastUnlockedAchievement: AchievementSpec? = null
+        private set
+
+    var dirtySinceLastSave: Boolean = false
+        private set
+
+    private var simClockSec: Double = 0.0
+    private var autoThrowTimer: Double = 0.0
+    private var autoClickTimer: Double = 0.0
+    private var nextEntityId: Long = 1L
+
+    private data class EarningsSample(val timeSec: Double, val amount: Double)
+    private val mpsSamples = ArrayDeque<EarningsSample>(64)
+
+    fun replaceProgress(newProgress: GameProgress, resetTransientEntities: Boolean = false) {
+        progress = newProgress
+        if (resetTransientEntities) {
+            coins.clear()
+            floatingTexts.clear()
+            particles.clear()
+            zapLines.clear()
+            mpsSamples.clear()
+            currentMps = 0.0
+            trampolineSquash = 0f
+        }
+        syncTimersWithUpgrades()
+    }
+
+    fun markSaved() {
+        dirtySinceLastSave = false
+    }
+
+    fun clearAchievementBanner() {
+        lastUnlockedAchievement = null
+    }
+
+    fun markAchievementsSeen() {
+        if (progress.unseenAchievements > 0) {
+            progress = progress.copy(
+                unseenAchievements = 0,
+                saveRevision = progress.saveRevision + 1L,
+            )
+            dirtySinceLastSave = true
+        }
+    }
+
+    fun globalMultiplier(p: GameProgress = progress): Double {
+        val throwBonus = UpgradeCatalog.throwBonusMultiplier(p.upgradeLevel(UpgradeId.THROW_BONUS_PCT))
+        val passiveRebirth = RebirthCatalog.passiveMultiplier(p.totalRebirthPointsEarned)
+        val goldenTouch = RebirthCatalog.goldenTouchMultiplier(p.perkLevel(RebirthPerkId.GOLDEN_TOUCH))
+        val achievements = AchievementCatalog.multiplierFor(p.unlockedAchievements.size)
+        return throwBonus * passiveRebirth * goldenTouch * achievements
+    }
+
+    fun effectiveCoinBaseValue(p: GameProgress = progress): Double {
+        val base = UpgradeCatalog.baseCoinValueForLevel(p.upgradeLevel(UpgradeId.COIN_VALUE))
+        return base * globalMultiplier(p)
+    }
+
+    fun currentTrampolineState(): TrampolineState {
+        val level = progress.upgradeLevel(UpgradeId.TRAMPOLINE)
+        return TrampolineState(
+            unlocked = level > 0,
+            centerX = 0.5f,
+            widthNorm = UpgradeCatalog.trampolineWidthNorm(level),
+            yNorm = TRAMPOLINE_Y_NORM,
+            squashAmount = trampolineSquash,
+        )
+    }
+
+    fun estimateTheoreticalPassiveMps(p: GameProgress = progress): Double {
+        val throwInterval = UpgradeCatalog.autoThrowerIntervalSec(
+            p.upgradeLevel(UpgradeId.AUTO_THROWER),
+            p.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+        ) ?: return 0.0
+        val clickInterval = UpgradeCatalog.autoClickerIntervalSec(
+            p.upgradeLevel(UpgradeId.AUTO_CLICKER),
+            p.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+        ) ?: return 0.0
+
+        val coinsThrownPerSec = UpgradeCatalog.coinsPerThrowForLevel(p.upgradeLevel(UpgradeId.COINS_PER_THROW)) / throwInterval
+        val clicksPerSec = 1.0 / clickInterval
+        val effectiveCatchesPerSec = min(coinsThrownPerSec, clicksPerSec)
+
+        val critChance = UpgradeCatalog.critChance(
+            p.upgradeLevel(UpgradeId.CRIT_CHANCE),
+            p.perkLevel(RebirthPerkId.MEGA_CRIT),
+        )
+        val critMult = UpgradeCatalog.critMultiplier(p.perkLevel(RebirthPerkId.MEGA_CRIT))
+        val expectedCritFactor = 1.0 + critChance * (critMult - 1.0)
+
+        val trampLevel = p.upgradeLevel(UpgradeId.TRAMPOLINE)
+        val expectedBounceFactor = if (trampLevel > 0) {
+            UpgradeCatalog.trampolineBounceMultiplier(
+                trampLevel,
+                p.perkLevel(RebirthPerkId.SUPER_SPRINGS),
+            )
+        } else {
+            1.0
+        }
+
+        return effectiveCatchesPerSec * effectiveCoinBaseValue(p) * expectedCritFactor * expectedBounceFactor
+    }
+
+    fun applyOfflineEarnings(nowEpochMs: Long): OfflineEarningsReport? {
+        val savedAt = progress.lastSavedEpochMs
+        if (savedAt <= 0L || nowEpochMs <= savedAt) return null
+
+        val vaultLevel = progress.perkLevel(RebirthPerkId.OFFLINE_VAULT)
+        val fraction = RebirthCatalog.offlineRateFraction(vaultLevel)
+        if (fraction <= 0.0) return null
+
+        val elapsedSec = ((nowEpochMs - savedAt) / 1000L).coerceIn(0L, MAX_OFFLINE_SECONDS)
+        if (elapsedSec < 15L) return null
+
+        val referenceMps = max(progress.lastObservedMps, estimateTheoreticalPassiveMps(progress))
+        val earned = referenceMps * elapsedSec * fraction
+        if (earned < 1.0) return null
+
+        progress = progress.copy(
+            money = progress.money + earned,
+            runMoneyEarned = progress.runMoneyEarned + earned,
+            lifetimeMoneyEarned = progress.lifetimeMoneyEarned + earned,
+            lastSavedEpochMs = nowEpochMs,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        checkAchievements()
+        dirtySinceLastSave = true
+        return OfflineEarningsReport(elapsedSeconds = elapsedSec, earnedMoney = earned)
+    }
+
+    fun tossCoins(isAuto: Boolean = false): List<SoundEvent> {
+        val events = ArrayList<SoundEvent>(2)
+        val requestedCount = UpgradeCatalog.coinsPerThrowForLevel(progress.upgradeLevel(UpgradeId.COINS_PER_THROW))
+        val baseVal = effectiveCoinBaseValue()
+        val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
+        val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
+
+        val availableSlots = (MAX_AIRBORNE_COINS - coins.size).coerceAtLeast(0)
+        if (availableSlots == 0) {
+            val target = coins.minByOrNull { it.bounces } ?: coins.first()
+            target.stackMultiplier += requestedCount
+            target.currentValue += baseVal * requestedCount
+            target.tier = CoinTier.forValue(target.currentValue)
+        } else {
+            val spawnCount = min(requestedCount, availableSlots)
+            val baseStack = requestedCount / spawnCount
+            val remainder = requestedCount % spawnCount
+
+            for (i in 0 until spawnCount) {
+                val stackMultiplier = baseStack + if (i < remainder) 1 else 0
+                val spreadFraction = if (spawnCount == 1) 0.5f else i.toFloat() / (spawnCount - 1).toFloat()
+                val baseX = 0.18f + spreadFraction * 0.64f
+                val jitterX = (random.nextFloat() - 0.5f) * 0.08f
+                val spawnX = (baseX + jitterX).coerceIn(0.10f, 0.90f)
+
+                // Target apex between y = 0.10 and y = 0.30; v = sqrt(2 * g * deltaY)
+                val targetApexY = 0.11f + random.nextFloat() * 0.21f
+                val deltaY = (1.03f - targetApexY).coerceAtLeast(0.55f)
+                val vy = -sqrt(2f * gravity * deltaY)
+                val vx = (0.5f - spawnX) * 0.28f + (random.nextFloat() - 0.5f) * 0.26f
+
+                val coinValue = baseVal * stackMultiplier
+                val tier = CoinTier.forValue(coinValue)
+                coins.add(
+                    ActiveCoin(
+                        id = nextEntityId++,
+                        x = spawnX,
+                        y = 1.03f + random.nextFloat() * 0.03f,
+                        vx = vx,
+                        vy = vy,
+                        baseValue = baseVal,
+                        currentValue = coinValue,
+                        stackMultiplier = stackMultiplier,
+                        bounces = 0,
+                        animTimer = random.nextFloat() * 4f,
+                        tier = tier,
+                    ),
+                )
+            }
+        }
+
+        progress = progress.copy(
+            lifetimeThrows = progress.lifetimeThrows + 1L,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        dirtySinceLastSave = true
+
+        if (!isAuto) {
+            events.add(SoundEvent.COIN_TOSS)
+        }
+        checkAchievements(events)
+        return events
+    }
+
+    fun step(dtSeconds: Float): List<SoundEvent> {
+        val dt = dtSeconds.coerceIn(0f, 0.05f)
+        if (dt <= 0f) return emptyList()
+
+        simClockSec += dt
+        val events = ArrayList<SoundEvent>(4)
+
+        // Decay trampoline squash
+        if (trampolineSquash > 0f) {
+            trampolineSquash = (trampolineSquash - dt * 5.5f).coerceAtLeast(0f)
+        }
+
+        val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
+        val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
+
+        val trampLevel = progress.upgradeLevel(UpgradeId.TRAMPOLINE)
+        val trampUnlocked = trampLevel > 0
+        val trampHalfW = UpgradeCatalog.trampolineWidthNorm(trampLevel) * 0.5f
+        val trampBounceMult = UpgradeCatalog.trampolineBounceMultiplier(
+            trampLevel,
+            progress.perkLevel(RebirthPerkId.SUPER_SPRINGS),
+        )
+        val trampMaxBounces = UpgradeCatalog.trampolineMaxBounces(trampLevel)
+
+        // Update airborne coins in-place
+        var idx = coins.size - 1
+        while (idx >= 0) {
+            val c = coins[idx]
+            val prevY = c.y
+
+            c.vy += gravity * dt
+            c.x += c.vx * dt
+            c.y += c.vy * dt
+            c.animTimer += dt * (9f + min(6f, abs(c.vy) * 2.5f))
+
+            // Side wall bounces
+            if (c.x < 0.06f) {
+                c.x = 0.06f
+                c.vx = abs(c.vx) * 0.85f
+            } else if (c.x > 0.94f) {
+                c.x = 0.94f
+                c.vx = -abs(c.vx) * 0.85f
+            }
+
+            // Trampoline bounce check
+            if (trampUnlocked &&
+                c.vy > 0f &&
+                prevY < TRAMPOLINE_Y_NORM &&
+                c.y >= TRAMPOLINE_Y_NORM &&
+                abs(c.x - 0.5f) <= trampHalfW + 0.03f &&
+                c.bounces < trampMaxBounces
+            ) {
+                c.y = TRAMPOLINE_Y_NORM - 0.005f
+                c.vy = -max(1.02f, abs(c.vy) * 0.90f).coerceAtMost(1.75f)
+                c.vx = (c.vx + (c.x - 0.5f) * 0.15f).coerceIn(-0.45f, 0.45f)
+                c.bounces += 1
+                c.currentValue *= trampBounceMult
+                c.tier = CoinTier.forValue(c.currentValue)
+                trampolineSquash = 1f
+
+                spawnBurst(
+                    x = c.x,
+                    y = TRAMPOLINE_Y_NORM,
+                    colorArgb = 0xFF38BDF8.toInt(),
+                    count = 5,
+                )
+                if (progress.settings.floatingTextEnabled) {
+                    val multLabel = String.format(java.util.Locale.US, "x%.2g!", trampBounceMult)
+                    addFloatingText(
+                        x = c.x,
+                        y = TRAMPOLINE_Y_NORM - 0.04f,
+                        text = multLabel,
+                        colorArgb = 0xFF38BDF8.toInt(),
+                        isCrit = false,
+                    )
+                }
+                if (SoundEvent.TRAMPOLINE_BOING !in events) {
+                    events.add(SoundEvent.TRAMPOLINE_BOING)
+                }
+            }
+
+            if (c.y > 1.14f) {
+                coins.removeAt(idx)
+            }
+            idx--
+        }
+
+        // Auto-Thrower tick
+        val autoThrowInterval = UpgradeCatalog.autoThrowerIntervalSec(
+            progress.upgradeLevel(UpgradeId.AUTO_THROWER),
+            progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+        )
+        if (autoThrowInterval != null) {
+            autoThrowTimer -= dt
+            if (autoThrowTimer <= 0.0) {
+                autoThrowTimer = autoThrowInterval
+                tossCoins(isAuto = true)
+            }
+        }
+
+        // Auto-Clicker tick
+        val autoClickInterval = UpgradeCatalog.autoClickerIntervalSec(
+            progress.upgradeLevel(UpgradeId.AUTO_CLICKER),
+            progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+        )
+        if (autoClickInterval != null) {
+            autoClickTimer -= dt
+            if (autoClickTimer <= 0.0) {
+                autoClickTimer = autoClickInterval
+                val targetIndex = findBestAutoClickTargetIndex()
+                if (targetIndex >= 0) {
+                    val target = coins[targetIndex]
+                    if (zapLines.size < 8) {
+                        zapLines.add(
+                            AutoZapLine(
+                                fromX = 0.09f,
+                                fromY = 0.91f,
+                                toX = target.x,
+                                toY = target.y,
+                            ),
+                        )
+                    }
+                    collectCoinAt(targetIndex, events)
+                }
+            }
+        }
+
+        // Update particles
+        var pIdx = particles.size - 1
+        while (pIdx >= 0) {
+            val p = particles[pIdx]
+            p.age += dt
+            if (p.age >= p.maxAge) {
+                particles.removeAt(pIdx)
+            } else {
+                p.vy += 1.1f * dt
+                p.x += p.vx * dt
+                p.y += p.vy * dt
+            }
+            pIdx--
+        }
+
+        // Update floating texts
+        var fIdx = floatingTexts.size - 1
+        while (fIdx >= 0) {
+            val f = floatingTexts[fIdx]
+            f.age += dt
+            if (f.age >= f.maxAge) {
+                floatingTexts.removeAt(fIdx)
+            } else {
+                f.y += f.vy * dt
+            }
+            fIdx--
+        }
+
+        // Update zap lines
+        var zIdx = zapLines.size - 1
+        while (zIdx >= 0) {
+            val z = zapLines[zIdx]
+            z.age += dt
+            if (z.age >= z.maxAge) {
+                zapLines.removeAt(zIdx)
+            }
+            zIdx--
+        }
+
+        // Recompute rolling 5-second MPS
+        updateRollingMps()
+        checkAchievements(events)
+        return events
+    }
+
+    fun handlePlayfieldTap(
+        normX: Float,
+        normY: Float,
+        baseHitRadiusNorm: Float = 0.085f,
+    ): List<SoundEvent> {
+        val magnetLevel = progress.upgradeLevel(UpgradeId.TAP_MAGNET)
+        val effectiveRadius = baseHitRadiusNorm * UpgradeCatalog.tapRadiusMultiplier(magnetLevel)
+        val radiusSq = effectiveRadius * effectiveRadius
+
+        val matchedIndices = ArrayList<Int>(4)
+        var closestIndex = -1
+        var closestDistSq = Float.MAX_VALUE
+
+        for (i in coins.indices) {
+            val c = coins[i]
+            val dx = c.x - normX
+            val dy = c.y - normY
+            val distSq = dx * dx + dy * dy
+            if (distSq <= radiusSq) {
+                matchedIndices.add(i)
+                if (distSq < closestDistSq) {
+                    closestDistSq = distSq
+                    closestIndex = i
+                }
+            }
+        }
+
+        if (matchedIndices.isEmpty()) {
+            return tossCoins(isAuto = false)
+        }
+
+        val events = ArrayList<SoundEvent>(3)
+        if (magnetLevel <= 0) {
+            collectCoinAt(closestIndex, events)
+        } else {
+            // Collect descending by index so removals stay valid
+            matchedIndices.sortDescending()
+            for (idx in matchedIndices) {
+                collectCoinAt(idx, events)
+            }
+        }
+        checkAchievements(events)
+        return events
+    }
+
+    private fun findBestAutoClickTargetIndex(): Int {
+        var bestIdx = -1
+        var bestVal = -1.0
+        for (i in coins.indices) {
+            val c = coins[i]
+            if (c.y in 0.04f..0.97f && c.currentValue > bestVal) {
+                bestVal = c.currentValue
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    private fun collectCoinAt(index: Int, events: MutableList<SoundEvent>) {
+        val coin = coins.removeAt(index)
+        val critChance = UpgradeCatalog.critChance(
+            progress.upgradeLevel(UpgradeId.CRIT_CHANCE),
+            progress.perkLevel(RebirthPerkId.MEGA_CRIT),
+        )
+        val isCrit = critChance > 0.0 && random.nextDouble() < critChance
+        val critMult = if (isCrit) UpgradeCatalog.critMultiplier(progress.perkLevel(RebirthPerkId.MEGA_CRIT)) else 1.0
+        val payout = coin.currentValue * critMult
+
+        val newHighestTier = if (coin.tier.minValue > progress.highestTierReached.minValue) {
+            coin.tier
+        } else {
+            progress.highestTierReached
+        }
+        val newHighestBounce = max(progress.highestBounceCaught, coin.bounces)
+
+        progress = progress.copy(
+            money = progress.money + payout,
+            runMoneyEarned = progress.runMoneyEarned + payout,
+            lifetimeMoneyEarned = progress.lifetimeMoneyEarned + payout,
+            lifetimeCoinsClicked = progress.lifetimeCoinsClicked + coin.stackMultiplier.toLong(),
+            totalCrits = progress.totalCrits + if (isCrit) 1L else 0L,
+            highestBounceCaught = newHighestBounce,
+            highestTierReached = newHighestTier,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        dirtySinceLastSave = true
+
+        mpsSamples.addLast(EarningsSample(simClockSec, payout))
+        updateRollingMps()
+
+        spawnBurst(
+            x = coin.x,
+            y = coin.y,
+            colorArgb = if (isCrit) 0xFFFFE066.toInt() else coin.tier.highlightColor,
+            count = if (isCrit) 10 else 6,
+        )
+        if (progress.settings.floatingTextEnabled) {
+            val formatted = NumberFormatter.formatMoney(payout, progress.settings.numberFormat)
+            val label = if (isCrit) "CRIT! +$formatted" else "+$formatted"
+            addFloatingText(
+                x = coin.x,
+                y = coin.y - 0.02f,
+                text = label,
+                colorArgb = if (isCrit) 0xFFFFD54F.toInt() else 0xFF4ADE80.toInt(),
+                isCrit = isCrit,
+            )
+        }
+
+        val sound = if (isCrit) SoundEvent.COIN_CRIT else SoundEvent.COIN_COLLECT
+        if (sound !in events) {
+            events.add(sound)
+        }
+    }
+
+    fun buyUpgrade(id: UpgradeId, mode: BuyMode): List<SoundEvent> {
+        val currentLevel = progress.upgradeLevel(id)
+        val result = UpgradeCatalog.computeBulkPurchase(id, currentLevel, progress.money, mode)
+        if (result.count <= 0 || progress.money < result.totalCost) return emptyList()
+
+        val updatedMap = progress.upgradeLevels.toMutableMap()
+        updatedMap[id] = currentLevel + result.count
+
+        progress = progress.copy(
+            money = (progress.money - result.totalCost).coerceAtLeast(0.0),
+            upgradeLevels = updatedMap,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        dirtySinceLastSave = true
+
+        // If automation just unlocked, trigger promptly
+        if (id == UpgradeId.AUTO_THROWER && currentLevel == 0) {
+            autoThrowTimer = 0.15
+        }
+        if (id == UpgradeId.AUTO_CLICKER && currentLevel == 0) {
+            autoClickTimer = 0.15
+        }
+
+        val events = mutableListOf(SoundEvent.UPGRADE_BUY)
+        checkAchievements(events)
+        return events
+    }
+
+    fun canRebirth(): Boolean = RebirthCatalog.calculateClaimablePoints(progress.money) > 0L
+
+    fun performRebirth(): Pair<Long, List<SoundEvent>> {
+        val claimable = RebirthCatalog.calculateClaimablePoints(progress.money)
+        if (claimable <= 0L) return 0L to emptyList()
+
+        val headStartLv = progress.perkLevel(RebirthPerkId.HEAD_START)
+        val superSpringsLv = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS)
+        val turboAutoLv = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION)
+
+        val startingUpgrades = mutableMapOf<UpgradeId, Int>()
+        if (headStartLv > 0) startingUpgrades[UpgradeId.COIN_VALUE] = headStartLv
+        if (superSpringsLv > 0) startingUpgrades[UpgradeId.TRAMPOLINE] = 1
+        if (turboAutoLv > 0) startingUpgrades[UpgradeId.AUTO_THROWER] = 1
+
+        val startingCash = RebirthCatalog.startingCashForHeadStart(headStartLv)
+
+        coins.clear()
+        floatingTexts.clear()
+        particles.clear()
+        zapLines.clear()
+        mpsSamples.clear()
+        currentMps = 0.0
+        trampolineSquash = 0f
+
+        progress = progress.copy(
+            money = startingCash,
+            runMoneyEarned = 0.0,
+            upgradeLevels = startingUpgrades,
+            rebirthPoints = progress.rebirthPoints + claimable,
+            totalRebirthPointsEarned = progress.totalRebirthPointsEarned + claimable,
+            totalRebirths = progress.totalRebirths + 1L,
+            lastObservedMps = 0.0,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        syncTimersWithUpgrades()
+        dirtySinceLastSave = true
+
+        val events = mutableListOf(SoundEvent.REBIRTH)
+        checkAchievements(events)
+        return claimable to events
+    }
+
+    fun buyRebirthPerk(id: RebirthPerkId): List<SoundEvent> {
+        val currentLevel = progress.perkLevel(id)
+        if (currentLevel >= id.maxLevel) return emptyList()
+        val cost = RebirthCatalog.costForNextLevel(id, currentLevel)
+        if (progress.rebirthPoints < cost) return emptyList()
+
+        val updatedPerks = progress.rebirthPerks.toMutableMap()
+        updatedPerks[id] = currentLevel + 1
+
+        val updatedUpgrades = progress.upgradeLevels.toMutableMap()
+        if (id == RebirthPerkId.SUPER_SPRINGS && (updatedUpgrades[UpgradeId.TRAMPOLINE] ?: 0) == 0) {
+            updatedUpgrades[UpgradeId.TRAMPOLINE] = 1
+        }
+        if (id == RebirthPerkId.TURBO_AUTOMATION && (updatedUpgrades[UpgradeId.AUTO_THROWER] ?: 0) == 0) {
+            updatedUpgrades[UpgradeId.AUTO_THROWER] = 1
+        }
+
+        progress = progress.copy(
+            rebirthPoints = progress.rebirthPoints - cost,
+            rebirthPerks = updatedPerks,
+            upgradeLevels = updatedUpgrades,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        syncTimersWithUpgrades()
+        dirtySinceLastSave = true
+
+        val events = mutableListOf(SoundEvent.UPGRADE_BUY)
+        checkAchievements(events)
+        return events
+    }
+
+    fun updateSettings(transform: (GameSettings) -> GameSettings) {
+        progress = progress.copy(
+            settings = transform(progress.settings),
+            saveRevision = progress.saveRevision + 1L,
+        )
+        dirtySinceLastSave = true
+    }
+
+    fun hardReset() {
+        coins.clear()
+        floatingTexts.clear()
+        particles.clear()
+        zapLines.clear()
+        mpsSamples.clear()
+        currentMps = 0.0
+        trampolineSquash = 0f
+        lastUnlockedAchievement = null
+
+        progress = GameProgress(
+            settings = progress.settings,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        autoThrowTimer = 0.0
+        autoClickTimer = 0.0
+        dirtySinceLastSave = true
+    }
+
+    fun prepareSnapshotForSave(nowEpochMs: Long): GameProgress {
+        val savedMps = max(currentMps, estimateTheoreticalPassiveMps(progress))
+        progress = progress.copy(
+            lastSavedEpochMs = nowEpochMs,
+            lastObservedMps = savedMps,
+        )
+        return progress
+    }
+
+    private fun syncTimersWithUpgrades() {
+        val autoThrowInterval = UpgradeCatalog.autoThrowerIntervalSec(
+            progress.upgradeLevel(UpgradeId.AUTO_THROWER),
+            progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+        )
+        autoThrowTimer = autoThrowInterval ?: 0.0
+
+        val autoClickInterval = UpgradeCatalog.autoClickerIntervalSec(
+            progress.upgradeLevel(UpgradeId.AUTO_CLICKER),
+            progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION),
+        )
+        autoClickTimer = autoClickInterval ?: 0.0
+    }
+
+    private fun updateRollingMps() {
+        val cutoff = simClockSec - MPS_WINDOW_SECONDS
+        while (mpsSamples.isNotEmpty() && mpsSamples.first().timeSec < cutoff) {
+            mpsSamples.removeFirst()
+        }
+        var sum = 0.0
+        for (sample in mpsSamples) {
+            sum += sample.amount
+        }
+        currentMps = sum / MPS_WINDOW_SECONDS
+    }
+
+    private fun checkAchievements(events: MutableList<SoundEvent>? = null) {
+        var newlyUnlocked: MutableSet<String>? = null
+        var lastSpec: AchievementSpec? = null
+
+        for (spec in AchievementCatalog.all) {
+            if (spec.id !in progress.unlockedAchievements && spec.predicate(progress)) {
+                if (newlyUnlocked == null) {
+                    newlyUnlocked = progress.unlockedAchievements.toMutableSet()
+                }
+                newlyUnlocked.add(spec.id)
+                lastSpec = spec
+            }
+        }
+
+        if (newlyUnlocked != null && lastSpec != null) {
+            val gainedCount = newlyUnlocked.size - progress.unlockedAchievements.size
+            progress = progress.copy(
+                unlockedAchievements = newlyUnlocked,
+                unseenAchievements = progress.unseenAchievements + gainedCount,
+                saveRevision = progress.saveRevision + 1L,
+            )
+            lastUnlockedAchievement = lastSpec
+            dirtySinceLastSave = true
+            if (events != null && SoundEvent.ACHIEVEMENT !in events) {
+                events.add(SoundEvent.ACHIEVEMENT)
+            }
+        }
+    }
+
+    private fun spawnBurst(x: Float, y: Float, colorArgb: Int, count: Int) {
+        val cap = if (progress.settings.reducedEffects) MAX_PARTICLES_REDUCED else MAX_PARTICLES_FULL
+        val actualCount = if (progress.settings.reducedEffects) max(2, count / 2) else count
+        for (i in 0 until actualCount) {
+            if (particles.size >= cap) {
+                particles.removeAt(0)
+            }
+            particles.add(
+                PixelParticle(
+                    x = x,
+                    y = y,
+                    vx = (random.nextFloat() - 0.5f) * 0.55f,
+                    vy = -0.15f - random.nextFloat() * 0.45f,
+                    colorArgb = colorArgb,
+                    sizeNorm = 0.008f + random.nextFloat() * 0.008f,
+                ),
+            )
+        }
+    }
+
+    private fun addFloatingText(
+        x: Float,
+        y: Float,
+        text: String,
+        colorArgb: Int,
+        isCrit: Boolean,
+    ) {
+        if (floatingTexts.size >= MAX_FLOATING_TEXTS) {
+            floatingTexts.removeAt(0)
+        }
+        floatingTexts.add(
+            FloatingText(
+                id = nextEntityId++,
+                x = x.coerceIn(0.12f, 0.88f),
+                y = y.coerceIn(0.10f, 0.92f),
+                vy = -0.22f,
+                text = text,
+                colorArgb = colorArgb,
+                isCrit = isCrit,
+            ),
+        )
+    }
+}

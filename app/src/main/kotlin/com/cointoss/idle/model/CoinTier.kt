@@ -1,0 +1,171 @@
+package com.cointoss.idle.model
+
+/**
+ * Defines the 12 visual coin tiers unlocked dynamically as a coin's effective value grows
+ * via upgrades, multipliers, or mid-air trampoline bounces.
+ */
+enum class CoinTier(
+    val minValue: Double,
+    val displayName: String,
+    val stampText: String,
+    val outlineColor: Int,
+    val rimColor: Int,
+    val bodyColor: Int,
+    val highlightColor: Int,
+    val shadowColor: Int,
+    val accentColor: Int,
+    val isGem: Boolean = false,
+    val isAnimatedRainbow: Boolean = false,
+) {
+    COPPER_1(
+        minValue = 1.0,
+        displayName = "Copper",
+        stampText = "1",
+        outlineColor = 0xFF3E1D0C.toInt(),
+        rimColor = 0xFFA44E21.toInt(),
+        bodyColor = 0xFFD97736.toInt(),
+        highlightColor = 0xFFF7B97E.toInt(),
+        shadowColor = 0xFF833A14.toInt(),
+        accentColor = 0xFFFFE1B5.toInt(),
+    ),
+    SILVER_5(
+        minValue = 5.0,
+        displayName = "Silver",
+        stampText = "5",
+        outlineColor = 0xFF222A3A.toInt(),
+        rimColor = 0xFF7B8CA6.toInt(),
+        bodyColor = 0xFFB8C7DC.toInt(),
+        highlightColor = 0xFFF1F5F9.toInt(),
+        shadowColor = 0xFF5D6C84.toInt(),
+        accentColor = 0xFFFFFFFF.toInt(),
+    ),
+    TEAL_10(
+        minValue = 10.0,
+        displayName = "Teal",
+        stampText = "10",
+        outlineColor = 0xFF0E2F3A.toInt(),
+        rimColor = 0xFF15869C.toInt(),
+        bodyColor = 0xFF2DD4BF.toInt(),
+        highlightColor = 0xFFA7F3D0.toInt(),
+        shadowColor = 0xFF0F6B7A.toInt(),
+        accentColor = 0xFFE6FFFA.toInt(),
+    ),
+    GOLD_25(
+        minValue = 25.0,
+        displayName = "Gold",
+        stampText = "25",
+        outlineColor = 0xFF452800.toInt(),
+        rimColor = 0xFFD48806.toInt(),
+        bodyColor = 0xFFFFC524.toInt(),
+        highlightColor = 0xFFFFF3A1.toInt(),
+        shadowColor = 0xFFB46900.toInt(),
+        accentColor = 0xFFFFFFFF.toInt(),
+    ),
+    ROSE_GOLD_50(
+        minValue = 50.0,
+        displayName = "Rose Gold",
+        stampText = "50",
+        outlineColor = 0xFF4A182B.toInt(),
+        rimColor = 0xFFC75B7A.toInt(),
+        bodyColor = 0xFFF48FB1.toInt(),
+        highlightColor = 0xFFFFE0B2.toInt(),
+        shadowColor = 0xFF9E3B5A.toInt(),
+        accentColor = 0xFFFFF8E1.toInt(),
+    ),
+    EMERALD_100(
+        minValue = 100.0,
+        displayName = "Emerald",
+        stampText = "100",
+        outlineColor = 0xFF09321C.toInt(),
+        rimColor = 0xFF15803D.toInt(),
+        bodyColor = 0xFF22C55E.toInt(),
+        highlightColor = 0xFFBBF7D0.toInt(),
+        shadowColor = 0xFF14532D.toInt(),
+        accentColor = 0xFFFFFFFF.toInt(),
+        isGem = true,
+    ),
+    SAPPHIRE_500(
+        minValue = 500.0,
+        displayName = "Sapphire",
+        stampText = "500",
+        outlineColor = 0xFF0E1D4A.toInt(),
+        rimColor = 0xFF1D4ED8.toInt(),
+        bodyColor = 0xFF3B82F6.toInt(),
+        highlightColor = 0xFFBAE6FD.toInt(),
+        shadowColor = 0xFF1E3A8A.toInt(),
+        accentColor = 0xFFFFFFFF.toInt(),
+        isGem = true,
+    ),
+    RUBY_1K(
+        minValue = 1_000.0,
+        displayName = "Ruby",
+        stampText = "1K",
+        outlineColor = 0xFF450A17.toInt(),
+        rimColor = 0xFFBE123C.toInt(),
+        bodyColor = 0xFFF43F5E.toInt(),
+        highlightColor = 0xFFFECDD3.toInt(),
+        shadowColor = 0xFF881337.toInt(),
+        accentColor = 0xFFFFFFFF.toInt(),
+        isGem = true,
+    ),
+    AMETHYST_5K(
+        minValue = 5_000.0,
+        displayName = "Amethyst",
+        stampText = "5K",
+        outlineColor = 0xFF2E1065.toInt(),
+        rimColor = 0xFF7E22CE.toInt(),
+        bodyColor = 0xFFA855F7.toInt(),
+        highlightColor = 0xFFE9D5FF.toInt(),
+        shadowColor = 0xFF581C87.toInt(),
+        accentColor = 0xFFFFFFFF.toInt(),
+        isGem = true,
+    ),
+    DIAMOND_25K(
+        minValue = 25_000.0,
+        displayName = "Diamond",
+        stampText = "25K",
+        outlineColor = 0xFF164E63.toInt(),
+        rimColor = 0xFF38BDF8.toInt(),
+        bodyColor = 0xFFE0F2FE.toInt(),
+        highlightColor = 0xFFFFFFFF.toInt(),
+        shadowColor = 0xFF7DD3FC.toInt(),
+        accentColor = 0xFF0284C7.toInt(),
+        isGem = true,
+    ),
+    OBSIDIAN_100K(
+        minValue = 100_000.0,
+        displayName = "Obsidian",
+        stampText = "100K",
+        outlineColor = 0xFF09090B.toInt(),
+        rimColor = 0xFF3F3F46.toInt(),
+        bodyColor = 0xFF18181B.toInt(),
+        highlightColor = 0xFFFACC15.toInt(),
+        shadowColor = 0xFF09090B.toInt(),
+        accentColor = 0xFFFDE047.toInt(),
+        isGem = true,
+    ),
+    COSMIC_1M(
+        minValue = 1_000_000.0,
+        displayName = "Cosmic",
+        stampText = "1M",
+        outlineColor = 0xFF1E1B4B.toInt(),
+        rimColor = 0xFFEC4899.toInt(),
+        bodyColor = 0xFF6366F1.toInt(),
+        highlightColor = 0xFF67E8F9.toInt(),
+        shadowColor = 0xFF4338CA.toInt(),
+        accentColor = 0xFFFDE047.toInt(),
+        isGem = true,
+        isAnimatedRainbow = true,
+    );
+
+    companion object {
+        private val sortedDescending = entries.sortedByDescending { it.minValue }
+
+        fun forValue(value: Double): CoinTier {
+            for (tier in sortedDescending) {
+                if (value >= tier.minValue) return tier
+            }
+            return COPPER_1
+        }
+    }
+}

@@ -1,0 +1,3 @@
+-keep class com.cointoss.idle.widget.CoinTossWidgetProvider { *; }
+-keep class org.json.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod

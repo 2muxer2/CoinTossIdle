@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle upward toss motion trail pixels below coin -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M42,84h3v6h-3z M51,87h3v6h-3z M63,84h3v6h-3z" />
+    <path
+        android:fillColor="#BAE6FD"
+        android:pathData="M42,81h3v3h-3z M51,84h3v3h-3z M63,81h3v3h-3z" />
+
+    <!-- Pixel Coin Outline (#3E2100) on 3dp grid inside 27..81 safe zone -->
+    <path
+        android:fillColor="#3E2100"
+        android:pathData="
+            M42,27h24v3h-24z
+            M36,30h6v3h-6z M66,30h6v3h-6z
+            M33,33h3v3h-3z M72,33h3v3h-3z
+            M30,36h3v6h-3z M75,36h3v6h-3z
+            M27,42h3v24h-3z M78,42h3v24h-3z
+            M30,66h3v6h-3z M75,66h3v6h-3z
+            M33,72h3v3h-3z M72,72h3v3h-3z
+            M36,75h6v3h-6z M66,75h6v3h-6z
+            M42,78h24v3h-24z" />
+
+    <!-- Coin Gold Body (#FFC524) -->
+    <path
+        android:fillColor="#FFC524"
+        android:pathData="
+            M42,30h24v3h-24z
+            M36,33h36v3h-36z
+            M33,36h42v6h-42z
+            M30,42h48v24h-48z
+            M33,66h42v6h-42z
+            M36,72h36v3h-36z
+            M42,75h24v3h-24z" />
+
+    <!-- Top-Left Rim Highlight (#FFF3A1) -->
+    <path
+        android:fillColor="#FFF3A1"
+        android:pathData="
+            M42,30h24v3h-24z
+            M36,33h18v3h-18z
+            M33,36h9v3h-9z
+            M30,42h3v18h-3z
+            M33,39h3v9h-3z" />
+
+    <!-- Bottom-Right Rim Shadow (#D97706) -->
+    <path
+        android:fillColor="#D97706"
+        android:pathData="
+            M69,36h6v6h-6z
+            M75,42h3v24h-3z
+            M69,66h6v6h-6z
+            M54,72h18v3h-18z
+            M42,75h24v3h-24z" />
+
+    <!-- Inner Bevel Ring (#EAB308 / #B45309) -->
+    <path
+        android:fillColor="#B45309"
+        android:pathData="
+            M66,69h6v3h-6z
+            M72,57h3v12h-3z
+            M45,72h21v3h-21z" />
+
+    <!-- Dollar Emblem Drop Shadow (#78350F) -->
+    <path
+        android:fillColor="#78350F"
+        android:pathData="
+            M54,39h3v3h-3z
+            M48,42h15v3h-15z
+            M45,45h6v6h-6z
+            M48,51h12v3h-12z
+            M57,54h6v9h-6z
+            M45,63h15v3h-15z
+            M54,66h3v3h-3z" />
+
+    <!-- Crisp Pixel Dollar Emblem (#FFFBEB) -->
+    <path
+        android:fillColor="#FFFBEB"
+        android:pathData="
+            M51,36h3v3h-3z
+            M45,39h15v3h-15z
+            M42,42h6v6h-6z
+            M45,48h12v3h-12z
+            M54,51h6v9h-6z
+            M42,60h15v3h-15z
+            M51,63h3v3h-3z" />
+
+    <!-- Pixel Sparkle Glint -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,27h3v3h-3z M30,30h3v3h-3z M36,30h3v3h-3z M33,33h3v3h-3z" />
+</vector>
