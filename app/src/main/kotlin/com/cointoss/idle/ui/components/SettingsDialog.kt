@@ -152,6 +152,15 @@ fun SettingsDialog(
                         }
                     },
                 )
+                SettingToggleRow(
+                    label = "Auto-Click Aim",
+                    valueText = settings.autoClickMode.shortLabel,
+                    active = true,
+                    metrics = metrics,
+                    onClick = {
+                        onUpdateSettings { it.copy(autoClickMode = it.autoClickMode.next()) }
+                    },
+                )
 
                 PixelPanel(
                     modifier = Modifier.fillMaxWidth(),

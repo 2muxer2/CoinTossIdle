@@ -32,6 +32,7 @@ import com.cointoss.idle.model.GameProgress
 import com.cointoss.idle.model.NumberFormatter
 import com.cointoss.idle.model.RebirthCatalog
 import com.cointoss.idle.model.RebirthPerkId
+import com.cointoss.idle.model.UpgradeId
 import com.cointoss.idle.ui.pixel.PixelSpriteSheet
 import com.cointoss.idle.ui.theme.PixelButton
 import com.cointoss.idle.ui.theme.PixelIcon
@@ -46,6 +47,7 @@ fun RebirthDialog(
     metrics: ResponsiveMetrics,
     onPerformRebirth: () -> Unit,
     onBuyPerk: (RebirthPerkId) -> Unit,
+    onSelectKeptUpgrade: (UpgradeId) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val unitCost = RebirthCatalog.rebirthUnitCost(progress.totalRebirths)
@@ -259,52 +261,78 @@ fun RebirthDialog(
                             backgroundColor = RetroColors.PanelMid,
                             contentPadding = PaddingValues(metrics.s(8f)),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = metrics.s(8f)),
-                                    verticalArrangement = Arrangement.spacedBy(metrics.s(2f)),
+                            Column(verticalArrangement = Arrangement.spacedBy(metrics.s(6f))) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = "${perkId.title} (Lv$level/${perkId.maxLevel})",
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = metrics.sp(12f),
-                                        color = RetroColors.TextLight,
-                                    )
-                                    Text(
-                                        text = perkId.description,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = metrics.sp(10f),
-                                        color = RetroColors.TextMuted,
-                                    )
-                                    Text(
-                                        text = "Now: ${RebirthCatalog.effectLabel(perkId, level)}",
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = metrics.sp(10f),
-                                        color = RetroColors.Cyan,
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = metrics.s(8f)),
+                                        verticalArrangement = Arrangement.spacedBy(metrics.s(2f)),
+                                    ) {
+                                        Text(
+                                            text = "${perkId.title} (Lv$level/${perkId.maxLevel})",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = metrics.sp(12f),
+                                            color = RetroColors.TextLight,
+                                        )
+                                        Text(
+                                            text = perkId.description,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = metrics.sp(10f),
+                                            color = RetroColors.TextMuted,
+                                        )
+                                        Text(
+                                            text = "Now: ${RebirthCatalog.effectLabel(perkId, level)}",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = metrics.sp(10f),
+                                            color = RetroColors.Cyan,
+                                        )
+                                    }
+
+                                    PixelButton(
+                                        onClick = { onBuyPerk(perkId) },
+                                        enabled = canBuy,
+                                        backgroundColor = if (isMax) RetroColors.DisabledBg else RetroColors.Gold,
+                                        highlightColor = RetroColors.TextLight,
+                                    ) {
+                                        Text(
+                                            text = if (isMax) "MAX" else "$cost RP",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = metrics.sp(11f),
+                                            color = if (canBuy) RetroColors.BorderDark else RetroColors.TextMuted,
+                                        )
+                                    }
                                 }
 
-                                PixelButton(
-                                    onClick = { onBuyPerk(perkId) },
-                                    enabled = canBuy,
-                                    backgroundColor = if (isMax) RetroColors.DisabledBg else RetroColors.Gold,
-                                    highlightColor = RetroColors.TextLight,
-                                ) {
-                                    Text(
-                                        text = if (isMax) "MAX" else "$cost RP",
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = metrics.sp(11f),
-                                        color = if (canBuy) RetroColors.BorderDark else RetroColors.TextMuted,
-                                    )
+                                if (perkId == RebirthPerkId.KEEP_UPGRADE && level > 0) {
+                                    val allUpgrades = UpgradeId.entries
+                                    val currentChosen = progress.keptUpgradeId ?: UpgradeId.COIN_VALUE
+                                    val nextChosen = allUpgrades[(currentChosen.ordinal + 1) % allUpgrades.size]
+                                    val curItemLv = progress.upgradeLevel(currentChosen)
+                                    val maxKeep = RebirthCatalog.maxKeptUpgradeLevel(level)
+                                    val keptPreview = curItemLv.coerceAtMost(maxKeep)
+                                    PixelButton(
+                                        onClick = { onSelectKeptUpgrade(nextChosen) },
+                                        backgroundColor = RetroColors.PanelDark,
+                                        highlightColor = RetroColors.Magenta,
+                                        contentPadding = PaddingValues(horizontal = metrics.s(8f), vertical = metrics.s(5f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "KEEP: ${currentChosen.title} (Lv$keptPreview/$maxKeep) [TAP TO CHANGE]",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = metrics.sp(9.5f),
+                                            color = RetroColors.Magenta,
+                                        )
+                                    }
                                 }
                             }
                         }

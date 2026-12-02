@@ -1,19 +1,26 @@
 package com.cointoss.idle.ui.theme
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -184,11 +192,33 @@ fun PixelButton(
     val bg = if (enabled) backgroundColor else disabledBackground
     val hi = if (enabled) highlightColor else RetroColors.DisabledBorder
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressedActive = enabled && isPressed
+    val scale by animateFloatAsState(
+        targetValue = if (pressedActive) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        label = "pixelBtnScale",
+    )
+    val pressOffsetY by animateDpAsState(
+        targetValue = if (pressedActive) 2.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "pixelBtnOffset",
+    )
+
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .offset(y = pressOffsetY)
             .pixelBevel(
                 backgroundColor = bg,
-                topLeftHighlight = hi,
+                topLeftHighlight = if (pressedActive) RetroColors.BorderDark else hi,
+                bottomRightShadow = if (pressedActive) hi.copy(alpha = 0.7f) else RetroColors.BorderDark,
                 borderWidth = 2.dp,
             )
             .clickable(

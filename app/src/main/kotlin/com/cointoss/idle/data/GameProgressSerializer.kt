@@ -1,5 +1,6 @@
 package com.cointoss.idle.data
 
+import com.cointoss.idle.model.AutoClickMode
 import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.GameProgress
 import com.cointoss.idle.model.GameSettings
@@ -32,6 +33,9 @@ object GameProgressSerializer {
         root.put("lastSavedEpochMs", progress.lastSavedEpochMs)
         root.put("lastObservedMps", progress.lastObservedMps)
         root.put("saveRevision", progress.saveRevision)
+        if (progress.keptUpgradeId != null) {
+            root.put("keptUpgradeId", progress.keptUpgradeId.name)
+        }
 
         val upgradesObj = JSONObject()
         for ((id, level) in progress.upgradeLevels) {
@@ -57,6 +61,7 @@ object GameProgressSerializer {
         settingsObj.put("floatingTextEnabled", progress.settings.floatingTextEnabled)
         settingsObj.put("reducedEffects", progress.settings.reducedEffects)
         settingsObj.put("numberFormat", progress.settings.numberFormat.name)
+        settingsObj.put("autoClickMode", progress.settings.autoClickMode.name)
         root.put("settings", settingsObj)
 
         return root.toString()
@@ -93,17 +98,27 @@ object GameProgressSerializer {
             val settings = root.optJSONObject("settings")?.let { s ->
                 val fmtName = s.optString("numberFormat", NumberFormatMode.SHORT.name)
                 val fmt = runCatching { NumberFormatMode.valueOf(fmtName) }.getOrDefault(NumberFormatMode.SHORT)
+                val acmName = s.optString("autoClickMode", AutoClickMode.INSTANT.name)
+                val acm = runCatching { AutoClickMode.valueOf(acmName) }.getOrDefault(AutoClickMode.INSTANT)
                 GameSettings(
                     soundEnabled = s.optBoolean("soundEnabled", true),
                     hapticsEnabled = s.optBoolean("hapticsEnabled", true),
                     floatingTextEnabled = s.optBoolean("floatingTextEnabled", true),
                     reducedEffects = s.optBoolean("reducedEffects", false),
                     numberFormat = fmt,
+                    autoClickMode = acm,
                 )
             } ?: GameSettings()
 
             val tierName = root.optString("highestTierReached", CoinTier.COPPER_1.name)
             val tier = runCatching { CoinTier.valueOf(tierName) }.getOrDefault(CoinTier.COPPER_1)
+
+            val keptName = root.optString("keptUpgradeId", "")
+            val keptUpgrade = if (keptName.isNotBlank()) {
+                runCatching { UpgradeId.valueOf(keptName) }.getOrNull()
+            } else {
+                null
+            }
 
             GameProgress(
                 money = root.optDouble("money", 0.0).coerceAtLeast(0.0),
@@ -119,6 +134,7 @@ object GameProgressSerializer {
                 totalRebirthPointsEarned = root.optLong("totalRebirthPointsEarned", 0L).coerceAtLeast(0L),
                 totalRebirths = root.optLong("totalRebirths", 0L).coerceAtLeast(0L),
                 rebirthPerks = perks,
+                keptUpgradeId = keptUpgrade,
                 unlockedAchievements = achSet,
                 unseenAchievements = root.optInt("unseenAchievements", 0).coerceAtLeast(0),
                 settings = settings,

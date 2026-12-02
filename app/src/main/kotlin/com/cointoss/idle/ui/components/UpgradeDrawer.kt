@@ -220,8 +220,10 @@ private fun UpgradeRowCard(
         UpgradeId.GOLDEN_FEVER -> sprites.goldenCoinFront()
         UpgradeId.THROW_DISCOUNT -> sprites.coinFront(CoinTier.SILVER_5)
         UpgradeId.RAIN_SHOWER -> sprites.coinFront(CoinTier.DIAMOND_25K)
+        UpgradeId.GRAVITY_DIVE -> sprites.coinFront(CoinTier.OBSIDIAN_100K)
         UpgradeId.BOUNCE_POWER -> sprites.trampolineSquashed
         UpgradeId.TRAMPOLINE_OVERCHARGE -> sprites.coinFront(CoinTier.COSMIC_1M)
+        UpgradeId.FALL_MULTIPLIER -> sprites.coinFront(CoinTier.AMETHYST_5K)
     }
 
     val summary = if (!unlocked && lockReason != null) {
@@ -237,6 +239,8 @@ private fun UpgradeRowCard(
             megaCritLevel = progress.perkLevel(RebirthPerkId.MEGA_CRIT),
             autoMagnetBoostLevel = progress.perkLevel(RebirthPerkId.AUTO_MAGNET_BOOST),
             feverJackpotLevel = progress.perkLevel(RebirthPerkId.FEVER_JACKPOT),
+            gravityDiveLevel = progress.upgradeLevel(UpgradeId.GRAVITY_DIVE),
+            gravityMasteryLevel = progress.perkLevel(RebirthPerkId.GRAVITY_MASTERY),
             mode = progress.settings.numberFormat,
         )
     }

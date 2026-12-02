@@ -104,8 +104,17 @@ enum class UpgradeId(
         maxLevel = 10,
         prerequisite = TRAMPOLINE,
     ),
+    GRAVITY_DIVE(
+        tab = UpgradeTab.ACTIVE,
+        title = "Sky Dropper",
+        description = "Slows falling coins near bottom for big Fall Bonus",
+        baseCost = 1_800_000.0,
+        costGrowth = 2.25,
+        maxLevel = 10,
+        prerequisite = RAIN_SHOWER,
+    ),
 
-    // --- PASSIVE MULTIPLIER UPGRADES (7) ---
+    // --- PASSIVE MULTIPLIER UPGRADES (8) ---
     THROW_BONUS_PCT(
         tab = UpgradeTab.PASSIVE,
         title = "Throw Bonus +%",
@@ -169,6 +178,15 @@ enum class UpgradeId(
         maxLevel = 10,
         prerequisite = BOUNCE_POWER,
     ),
+    FALL_MULTIPLIER(
+        tab = UpgradeTab.PASSIVE,
+        title = "Gravity Bonus",
+        description = "Boosts payout multiplier the further coins fall",
+        baseCost = 4_500_000.0,
+        costGrowth = 2.25,
+        maxLevel = 15,
+        prerequisite = TRAMPOLINE_OVERCHARGE,
+    ),
 }
 
 data class BulkPurchaseResult(
@@ -181,16 +199,17 @@ object UpgradeCatalog {
     const val LEVELS_PER_COIN_TIER = 5
     const val MAX_BOUNCE_PADS = 9
 
+    // Seamless 9-pad layout: 3 wide bottom pads cover 0.02..0.98 & 3 side pads per wall meet bottom corners cleanly
     private val padLayout = listOf(
-        BouncePadInstance(0, BouncePadSide.BOTTOM, centerX = 0.50f, centerY = 0.855f, spanNorm = 0.22f),
-        BouncePadInstance(1, BouncePadSide.BOTTOM, centerX = 0.23f, centerY = 0.855f, spanNorm = 0.22f),
-        BouncePadInstance(2, BouncePadSide.BOTTOM, centerX = 0.77f, centerY = 0.855f, spanNorm = 0.22f),
-        BouncePadInstance(3, BouncePadSide.LEFT, centerX = 0.045f, centerY = 0.50f, spanNorm = 0.17f),
-        BouncePadInstance(4, BouncePadSide.RIGHT, centerX = 0.955f, centerY = 0.50f, spanNorm = 0.17f),
-        BouncePadInstance(5, BouncePadSide.LEFT, centerX = 0.045f, centerY = 0.27f, spanNorm = 0.17f),
-        BouncePadInstance(6, BouncePadSide.RIGHT, centerX = 0.955f, centerY = 0.27f, spanNorm = 0.17f),
-        BouncePadInstance(7, BouncePadSide.LEFT, centerX = 0.045f, centerY = 0.72f, spanNorm = 0.17f),
-        BouncePadInstance(8, BouncePadSide.RIGHT, centerX = 0.955f, centerY = 0.72f, spanNorm = 0.17f),
+        BouncePadInstance(0, BouncePadSide.BOTTOM, centerX = 0.50f, centerY = 0.855f, spanNorm = 0.31f),
+        BouncePadInstance(1, BouncePadSide.BOTTOM, centerX = 0.175f, centerY = 0.855f, spanNorm = 0.31f),
+        BouncePadInstance(2, BouncePadSide.BOTTOM, centerX = 0.825f, centerY = 0.855f, spanNorm = 0.31f),
+        BouncePadInstance(3, BouncePadSide.LEFT, centerX = 0.045f, centerY = 0.54f, spanNorm = 0.22f),
+        BouncePadInstance(4, BouncePadSide.RIGHT, centerX = 0.955f, centerY = 0.54f, spanNorm = 0.22f),
+        BouncePadInstance(5, BouncePadSide.LEFT, centerX = 0.045f, centerY = 0.30f, spanNorm = 0.22f),
+        BouncePadInstance(6, BouncePadSide.RIGHT, centerX = 0.955f, centerY = 0.30f, spanNorm = 0.22f),
+        BouncePadInstance(7, BouncePadSide.LEFT, centerX = 0.045f, centerY = 0.77f, spanNorm = 0.22f),
+        BouncePadInstance(8, BouncePadSide.RIGHT, centerX = 0.955f, centerY = 0.77f, spanNorm = 0.22f),
     )
 
     private val padSlotLabels = arrayOf(
@@ -341,6 +360,7 @@ object UpgradeCatalog {
         coinValueLevel: Int,
         coinsPerThrowLevel: Int,
         throwDiscountLevel: Int = 0,
+        freeThrowsPerkLevel: Int = 0,
     ): Double {
         val perCoinCost = if (coinValueLevel <= 0) {
             1.0
@@ -350,7 +370,8 @@ object UpgradeCatalog {
         val coinCount = coinsPerThrowForLevel(coinsPerThrowLevel)
         val countFactor = 1.0 + (coinCount - 1) * 0.65
         val discount = 1.0 - min(0.60, throwDiscountLevel.coerceAtLeast(0) * 0.06)
-        return max(1.0, ceil(perCoinCost * countFactor * discount))
+        val perkMult = RebirthCatalog.throwCostPerkMultiplier(freeThrowsPerkLevel)
+        return max(1.0, ceil(perCoinCost * countFactor * discount * perkMult))
     }
 
     fun coinTierForValueLevel(coinValueLevel: Int): CoinTier =
@@ -369,6 +390,39 @@ object UpgradeCatalog {
         val minApexY = 0.44f - progress * 0.36f
         val maxApexY = 0.58f - progress * 0.38f
         return minApexY to maxApexY
+    }
+
+    /**
+     * Payout multiplier awarded based on how far a coin has fallen from its highest apex.
+     * Even at Lv 0, falling coins get up to +50% per full-screen drop; Active Sky Dropper,
+     * Passive Gravity Bonus, and Rebirth Skyfall Mastery scale this dramatically.
+     */
+    fun fallBonusRate(
+        gravityDiveLevel: Int,
+        fallMultiplierLevel: Int,
+        gravityMasteryPerkLevel: Int = 0,
+    ): Double = 0.50 +
+        gravityDiveLevel.coerceAtLeast(0) * 0.20 +
+        fallMultiplierLevel.coerceAtLeast(0) * 0.35 +
+        gravityMasteryPerkLevel.coerceAtLeast(0) * 0.40
+
+    fun fallBonusMultiplier(
+        fallDistanceNorm: Float,
+        gravityDiveLevel: Int,
+        fallMultiplierLevel: Int,
+        gravityMasteryPerkLevel: Int = 0,
+    ): Double {
+        if (fallDistanceNorm <= 0.02f) return 1.0
+        val rate = fallBonusRate(gravityDiveLevel, fallMultiplierLevel, gravityMasteryPerkLevel)
+        return 1.0 + fallDistanceNorm.coerceIn(0f, 1.25f) * rate
+    }
+
+    /**
+     * Active Sky Dropper slows falling coins in the lower catch zone (y >= 0.62) so players can catch them at max fall bonus.
+     */
+    fun gravityDiveSlowFactor(gravityDiveLevel: Int): Float {
+        if (gravityDiveLevel <= 0) return 1f
+        return (1f - gravityDiveLevel.coerceIn(0, 10) * 0.055f).coerceAtLeast(0.45f)
     }
 
     fun tapRadiusMultiplier(tapMagnetLevel: Int, autoMagnetBoostLevel: Int = 0): Float =
@@ -437,6 +491,8 @@ object UpgradeCatalog {
         megaCritLevel: Int = 0,
         autoMagnetBoostLevel: Int = 0,
         feverJackpotLevel: Int = 0,
+        gravityDiveLevel: Int = 0,
+        gravityMasteryLevel: Int = 0,
         mode: NumberFormatMode = NumberFormatMode.SHORT,
     ): String {
         val next = (level + 1).coerceAtMost(id.maxLevel)
@@ -500,6 +556,15 @@ object UpgradeCatalog {
                     else -> ""
                 }
             }
+            UpgradeId.GRAVITY_DIVE -> {
+                val curSlow = ((1f - gravityDiveSlowFactor(level)) * 100).toInt()
+                val nxtSlow = ((1f - gravityDiveSlowFactor(next)) * 100).toInt()
+                if (isMax) {
+                    "-${curSlow}% fall spd, +${level * 20}% drop MAX"
+                } else {
+                    "-${curSlow}%->-${nxtSlow}% spd (+${next * 20}% drop)"
+                }
+            }
             UpgradeId.THROW_BONUS_PCT -> {
                 val cur = "+${level * 15}%"
                 val nxt = "+${next * 15}%"
@@ -544,6 +609,15 @@ object UpgradeCatalog {
                 val cur = (trampolineOverchargeChance(level) * 100).toInt()
                 val nxt = (trampolineOverchargeChance(next) * 100).toInt()
                 if (isMax) "$cur% surge (MAX)" else "$cur% -> $nxt% surge"
+            }
+            UpgradeId.FALL_MULTIPLIER -> {
+                val curMax = fallBonusMultiplier(0.90f, gravityDiveLevel, level, gravityMasteryLevel)
+                val nxtMax = fallBonusMultiplier(0.90f, gravityDiveLevel, next, gravityMasteryLevel)
+                if (isMax) {
+                    String.format(java.util.Locale.US, "Up to %.2fx fall (MAX)", curMax)
+                } else {
+                    String.format(java.util.Locale.US, "Up to %.2fx -> %.2fx fall", curMax, nxtMax)
+                }
             }
         }
     }

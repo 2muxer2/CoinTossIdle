@@ -166,6 +166,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onSelectKeptUpgrade(id: UpgradeId) {
+        engine.setKeptUpgrade(id)
+        saveProgressNow(syncWidgets = false)
+        publishHudState(force = true)
+    }
+
+    fun onCycleAutoClickMode() {
+        engine.updateSettings { it.copy(autoClickMode = it.autoClickMode.next()) }
+        saveProgressNow(syncWidgets = false)
+        publishHudState(force = true)
+    }
+
     fun onUpdateSettings(transform: (GameSettings) -> GameSettings) {
         engine.updateSettings(transform)
         saveProgressNow(syncWidgets = false)

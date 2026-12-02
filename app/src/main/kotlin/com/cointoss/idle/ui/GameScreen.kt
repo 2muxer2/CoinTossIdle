@@ -93,6 +93,8 @@ fun GameScreen(viewModel: GameViewModel) {
         onCloseRebirth = { viewModel.setRebirthDialogOpen(false) },
         onPerformRebirth = viewModel::onPerformRebirth,
         onBuyRebirthPerk = viewModel::onBuyRebirthPerk,
+        onSelectKeptUpgrade = viewModel::onSelectKeptUpgrade,
+        onCycleAutoClickMode = viewModel::onCycleAutoClickMode,
         onOpenAchievements = { viewModel.setAchievementsDialogOpen(true) },
         onCloseAchievements = { viewModel.setAchievementsDialogOpen(false) },
         onDismissAchievementBanner = viewModel::dismissAchievementBanner,
@@ -124,6 +126,8 @@ fun GameContent(
     onCloseRebirth: () -> Unit,
     onPerformRebirth: () -> Unit,
     onBuyRebirthPerk: (com.cointoss.idle.model.RebirthPerkId) -> Unit,
+    onSelectKeptUpgrade: (UpgradeId) -> Unit,
+    onCycleAutoClickMode: () -> Unit,
     onOpenAchievements: () -> Unit,
     onCloseAchievements: () -> Unit,
     onDismissAchievementBanner: () -> Unit,
@@ -199,10 +203,12 @@ fun GameContent(
                         numberFormat = hud.progress.settings.numberFormat,
                         autoThrowerUnlocked = autoThrowUnlocked,
                         autoClickerUnlocked = autoClickUnlocked,
+                        autoClickMode = hud.progress.settings.autoClickMode,
                         bannerAchievement = hud.bannerAchievement,
                         metrics = metrics,
                         onTapPlayfield = onTapPlayfield,
                         onTossButtonClick = onTossClick,
+                        onCycleAutoClickMode = onCycleAutoClickMode,
                         onDismissAchievementBanner = onDismissAchievementBanner,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -261,10 +267,12 @@ fun GameContent(
                     numberFormat = hud.progress.settings.numberFormat,
                     autoThrowerUnlocked = autoThrowUnlocked,
                     autoClickerUnlocked = autoClickUnlocked,
+                    autoClickMode = hud.progress.settings.autoClickMode,
                     bannerAchievement = hud.bannerAchievement,
                     metrics = metrics,
                     onTapPlayfield = onTapPlayfield,
                     onTossButtonClick = onTossClick,
+                    onCycleAutoClickMode = onCycleAutoClickMode,
                     onDismissAchievementBanner = onDismissAchievementBanner,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -295,6 +303,7 @@ fun GameContent(
                 metrics = metrics,
                 onPerformRebirth = onPerformRebirth,
                 onBuyPerk = onBuyRebirthPerk,
+                onSelectKeptUpgrade = onSelectKeptUpgrade,
                 onDismiss = onCloseRebirth,
             )
         }
@@ -392,6 +401,8 @@ private fun GameContentPreview() {
             onCloseRebirth = {},
             onPerformRebirth = {},
             onBuyRebirthPerk = {},
+            onSelectKeptUpgrade = {},
+            onCycleAutoClickMode = {},
             onOpenAchievements = {},
             onCloseAchievements = {},
             onDismissAchievementBanner = {},

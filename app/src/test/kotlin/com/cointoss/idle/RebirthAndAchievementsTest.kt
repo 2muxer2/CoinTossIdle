@@ -127,7 +127,9 @@ class RebirthAndAchievementsTest {
                 RebirthPerkId.GOLDEN_TOUCH to 1,
                 RebirthPerkId.OFFLINE_VAULT to 2,
                 RebirthPerkId.REBIRTH_DISCOUNT to 3,
+                RebirthPerkId.KEEP_UPGRADE to 2,
             ),
+            keptUpgradeId = UpgradeId.TRAMPOLINE,
             unlockedAchievements = setOf("FIRST_TOSS", "FIRST_REBIRTH"),
             unseenAchievements = 1,
             settings = GameSettings(
@@ -136,6 +138,7 @@ class RebirthAndAchievementsTest {
                 floatingTextEnabled = false,
                 reducedEffects = true,
                 numberFormat = NumberFormatMode.SCIENTIFIC,
+                autoClickMode = com.cointoss.idle.model.AutoClickMode.BOTTOM,
             ),
             lastSavedEpochMs = 1_700_000_000_000L,
             lastObservedMps = 350.5,
@@ -146,5 +149,28 @@ class RebirthAndAchievementsTest {
         val restored = GameProgressSerializer.fromJsonString(json)
 
         assertEquals(original, restored)
+    }
+
+    @Test
+    fun `heirloom vault and legacy carryover keep upgrade levels across rebirth`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 100_000_000.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.TRAMPOLINE to 9,
+                    UpgradeId.COIN_VALUE to 20,
+                ),
+                rebirthPerks = mapOf(
+                    RebirthPerkId.KEEP_UPGRADE to 3, // keeps up to Lv 6 of chosen item
+                    RebirthPerkId.KEEP_ALL_FRACTION to 2, // keeps 20% of all other upgrades
+                ),
+                keptUpgradeId = UpgradeId.TRAMPOLINE,
+            ),
+        )
+
+        engine.performRebirth()
+        assertEquals(6, engine.progress.upgradeLevel(UpgradeId.TRAMPOLINE))
+        assertEquals(4, engine.progress.upgradeLevel(UpgradeId.COIN_VALUE))
+        assertTrue("BUY_REBIRTH_PERK" in engine.progress.unlockedAchievements)
     }
 }

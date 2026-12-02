@@ -65,6 +65,48 @@ object AchievementCatalog {
         AchievementSpec("REBIRTH_5_POINTS", "Prestige Tycoon", "Earn 5+ total Rebirth Points") {
             it.totalRebirthPointsEarned >= 5L
         },
+        AchievementSpec("OWN_ALL_ACTIVE", "Full Arsenal", "Buy Lv 1+ of every Active upgrade") { p ->
+            UpgradeCatalog.forTab(UpgradeTab.ACTIVE).all { p.upgradeLevel(it) >= 1 }
+        },
+        AchievementSpec("OWN_ALL_PASSIVE", "Passive Strategist", "Buy Lv 1+ of every Passive upgrade") { p ->
+            UpgradeCatalog.forTab(UpgradeTab.PASSIVE).all { p.upgradeLevel(it) >= 1 }
+        },
+        AchievementSpec("OWN_ALL_UPGRADES", "Collector", "Buy Lv 1+ of every regular upgrade") { p ->
+            UpgradeId.entries.all { p.upgradeLevel(it) >= 1 }
+        },
+        AchievementSpec("MAX_COINS_PER_THROW", "Coin Storm", "Max out Coins / Throw") {
+            it.upgradeLevel(UpgradeId.COINS_PER_THROW) >= UpgradeId.COINS_PER_THROW.maxLevel
+        },
+        AchievementSpec("MAX_HIGH_TOSS", "To The Moon", "Max out High Toss") {
+            it.upgradeLevel(UpgradeId.THROW_HEIGHT) >= UpgradeId.THROW_HEIGHT.maxLevel
+        },
+        AchievementSpec("MAX_TAP_MAGNET", "Magnetic Field", "Max out Tap Magnet") {
+            it.upgradeLevel(UpgradeId.TAP_MAGNET) >= UpgradeId.TAP_MAGNET.maxLevel
+        },
+        AchievementSpec("MAX_BOUNCE_PADS", "Pinball Wizard", "Unlock all 9 Bounce Pads") {
+            it.upgradeLevel(UpgradeId.TRAMPOLINE) >= UpgradeId.TRAMPOLINE.maxLevel
+        },
+        AchievementSpec("MAX_AUTO_THROWER", "Infinite Cannon", "Max out Auto-Thrower") {
+            it.upgradeLevel(UpgradeId.AUTO_THROWER) >= UpgradeId.AUTO_THROWER.maxLevel
+        },
+        AchievementSpec("MAX_AUTO_CLICKER", "Hyper Zapper", "Max out Auto-Clicker") {
+            it.upgradeLevel(UpgradeId.AUTO_CLICKER) >= UpgradeId.AUTO_CLICKER.maxLevel
+        },
+        AchievementSpec("MAX_CRIT_CHANCE", "Critical Master", "Max out Lucky Click %") {
+            it.upgradeLevel(UpgradeId.CRIT_CHANCE) >= UpgradeId.CRIT_CHANCE.maxLevel
+        },
+        AchievementSpec("MAX_GOLDEN_COIN", "Midas Fever", "Max out Golden Coin %") {
+            it.upgradeLevel(UpgradeId.GOLDEN_FEVER) >= UpgradeId.GOLDEN_FEVER.maxLevel
+        },
+        AchievementSpec("MAX_ANY_3", "Triple Max", "Max out any 3 regular upgrades") { p ->
+            UpgradeId.entries.count { it.maxLevel < 999 && p.upgradeLevel(it) >= it.maxLevel } >= 3
+        },
+        AchievementSpec("BUY_REBIRTH_PERK", "Shop Regular", "Buy your first Rebirth Shop perk") { p ->
+            p.rebirthPerks.values.any { it >= 1 }
+        },
+        AchievementSpec("REBIRTH_3_TIMES", "Cycle Breaker", "Perform 3 Rebirths") {
+            it.totalRebirths >= 3L
+        },
     )
 
     fun multiplierFor(unlockedCount: Int): Double {

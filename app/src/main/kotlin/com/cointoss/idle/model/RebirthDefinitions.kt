@@ -62,6 +62,26 @@ enum class RebirthPerkId(
         description = "+12% Rebirth Points earned per rebirth/lv",
         maxLevel = 8,
     ),
+    KEEP_UPGRADE(
+        title = "Heirloom Vault",
+        description = "Keep 1 chosen upgrade on rebirth (up to +2 Lv/lv)",
+        maxLevel = 10,
+    ),
+    KEEP_ALL_FRACTION(
+        title = "Legacy Carryover",
+        description = "Keep 10%/lv of ALL regular upgrade levels on rebirth",
+        maxLevel = 5,
+    ),
+    GRAVITY_MASTERY(
+        title = "Skyfall Mastery",
+        description = "+40%/lv bonus cash from coin fall distance",
+        maxLevel = 8,
+    ),
+    FREE_THROWS(
+        title = "Zero-Fee Toss",
+        description = "-15%/lv throw cost permanently (up to -90%)",
+        maxLevel = 6,
+    ),
 }
 
 object RebirthCatalog {
@@ -125,6 +145,10 @@ object RebirthCatalog {
             RebirthPerkId.AUTO_MAGNET_BOOST -> 3L * (currentLevel + 1)
             RebirthPerkId.FEVER_JACKPOT -> 4L * (currentLevel + 1)
             RebirthPerkId.PRESTIGE_INSIGHT -> 5L * (currentLevel + 1)
+            RebirthPerkId.KEEP_UPGRADE -> 3L * (currentLevel + 1)
+            RebirthPerkId.KEEP_ALL_FRACTION -> 6L * (currentLevel + 1)
+            RebirthPerkId.GRAVITY_MASTERY -> 3L * (currentLevel + 1)
+            RebirthPerkId.FREE_THROWS -> 3L * (currentLevel + 1)
         }
     }
 
@@ -132,6 +156,15 @@ object RebirthCatalog {
 
     fun upgradeCostMultiplier(rebirthDiscountLevel: Int): Double =
         max(0.60, 1.0 - rebirthDiscountLevel.coerceAtLeast(0) * 0.04)
+
+    fun throwCostPerkMultiplier(freeThrowsLevel: Int): Double =
+        max(0.10, 1.0 - freeThrowsLevel.coerceAtLeast(0) * 0.15)
+
+    fun maxKeptUpgradeLevel(keepUpgradeLevel: Int): Int =
+        keepUpgradeLevel.coerceAtLeast(0) * 2
+
+    fun keepAllFraction(keepAllLevel: Int): Double =
+        min(0.50, keepAllLevel.coerceAtLeast(0) * 0.10)
 
     fun startingCashForHeadStart(level: Int): Double {
         val idx = level.coerceIn(0, headStartCashTable.lastIndex)
@@ -155,6 +188,10 @@ object RebirthCatalog {
             RebirthPerkId.AUTO_MAGNET_BOOST -> if (level == 0) "Inactive" else "Lv1 Magnet + +${level * 12}% rad"
             RebirthPerkId.FEVER_JACKPOT -> "${UpgradeCatalog.goldenCoinMultiplier(level).toInt()}x Gold (+${level * 3}%)"
             RebirthPerkId.PRESTIGE_INSIGHT -> "+${level * 12}% RP gained"
+            RebirthPerkId.KEEP_UPGRADE -> if (level == 0) "Inactive" else "Keep 1 item up to Lv ${maxKeptUpgradeLevel(level)}"
+            RebirthPerkId.KEEP_ALL_FRACTION -> if (level == 0) "Inactive" else "Keep ${(keepAllFraction(level) * 100).toInt()}% of all upgrades"
+            RebirthPerkId.GRAVITY_MASTERY -> "+${level * 40}% Fall Bonus rate"
+            RebirthPerkId.FREE_THROWS -> "-${((1.0 - throwCostPerkMultiplier(level)) * 100).toInt()}% throw cost"
         }
     }
 }

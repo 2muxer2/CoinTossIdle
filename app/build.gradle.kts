@@ -20,8 +20,8 @@ android {
     applicationId = "com.cointoss.idle"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.2.2-beta.1"
+    versionCode = 7
+    versionName = "1.2.2-beta.2"
 
     buildConfigField("String", "GITHUB_OWNER", "\"2muxer2\"")
     buildConfigField("String", "GITHUB_REPO", "\"CoinTossIdle\"")

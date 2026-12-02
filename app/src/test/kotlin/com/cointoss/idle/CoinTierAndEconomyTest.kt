@@ -78,6 +78,7 @@ class CoinTierAndEconomyTest {
                 UpgradeId.AUTO_CLICKER,
                 UpgradeId.TRAMPOLINE,
                 UpgradeId.RAIN_SHOWER,
+                UpgradeId.GRAVITY_DIVE,
             ),
             active,
         )
@@ -90,6 +91,7 @@ class CoinTierAndEconomyTest {
                 UpgradeId.THROW_DISCOUNT,
                 UpgradeId.BOUNCE_POWER,
                 UpgradeId.TRAMPOLINE_OVERCHARGE,
+                UpgradeId.FALL_MULTIPLIER,
             ),
             passive,
         )

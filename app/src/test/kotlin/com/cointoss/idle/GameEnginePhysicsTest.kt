@@ -348,4 +348,72 @@ class GameEnginePhysicsTest {
         assertTrue("Expected Lv 15 apex ($minYHigh) to be much higher than Lv 0 ($minYLow)", minYHigh < minYLow - 0.20f)
         assertTrue("Expected Lv 15 air time ($ticksHigh) to be much longer than Lv 0 ($ticksLow)", ticksHigh > ticksLow * 1.8)
     }
+
+    @Test
+    fun `falling further increases coin payout and Tap Magnet shows pulse on tap`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 100.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.COIN_VALUE to 0, // $2 base
+                    UpgradeId.TAP_MAGNET to 2,
+                    UpgradeId.GRAVITY_DIVE to 2,
+                    UpgradeId.FALL_MULTIPLIER to 4,
+                ),
+            ),
+            Random(55),
+        )
+        engine.tossCoins()
+        val coin = engine.coins.first()
+        coin.x = 0.50f
+        coin.y = 0.15f
+        coin.peakY = 0.15f
+        coin.vx = 0f
+        coin.vy = 0.50f
+
+        // Simulate falling down to ~0.75
+        repeat(45) {
+            if (engine.coins.isNotEmpty() && engine.coins.first().y < 0.75f) {
+                engine.step(0.02f)
+            }
+        }
+        assertTrue("Expected coin to accumulate fall distance", coin.maxFallDistance >= 0.45f)
+
+        val moneyBefore = engine.progress.money
+        engine.handlePlayfieldTap(coin.x, coin.y)
+        val earned = engine.progress.money - moneyBefore
+        assertTrue("Expected fall bonus payout > $4.00, got $earned", earned > 4.0)
+        assertTrue("Expected Tap Magnet pulse on manual tap", engine.magnetPulses.isNotEmpty())
+    }
+
+    @Test
+    fun `auto clicker respects configured AutoClickMode BOTTOM vs INSTANT`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 100.0,
+                upgradeLevels = mapOf(UpgradeId.AUTO_CLICKER to 20),
+                settings = com.cointoss.idle.model.GameSettings(
+                    autoClickMode = com.cointoss.idle.model.AutoClickMode.BOTTOM,
+                ),
+            ),
+            Random(21),
+        )
+        engine.tossCoins()
+        val coin = engine.coins.first()
+        // Place coin rising near top — BOTTOM mode should NOT click it yet
+        coin.x = 0.50f
+        coin.y = 0.20f
+        coin.vx = 0f
+        coin.vy = -0.3f
+        repeat(10) { engine.step(0.02f) }
+        assertEquals(1, engine.coins.size)
+
+        // Move coin falling near bottom — BOTTOM mode SHOULD click it
+        coin.y = 0.72f
+        coin.vy = 0.6f
+        repeat(20) {
+            if (engine.coins.isNotEmpty()) engine.step(0.02f)
+        }
+        assertEquals(0, engine.coins.size)
+    }
 }

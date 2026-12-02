@@ -1,11 +1,25 @@
 package com.cointoss.idle.model
 
+enum class AutoClickMode(val label: String, val shortLabel: String) {
+    INSTANT("As Soon As Appears", "ASAP"),
+    TOP("Near Top / Apex", "TOP"),
+    MIDDLE("Middle Zone", "MID"),
+    BOTTOM("Near Bottom (Fall Bonus)", "LOW"),
+    ;
+
+    fun next(): AutoClickMode {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+}
+
 data class GameSettings(
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val floatingTextEnabled: Boolean = true,
     val reducedEffects: Boolean = false,
     val numberFormat: NumberFormatMode = NumberFormatMode.SHORT,
+    val autoClickMode: AutoClickMode = AutoClickMode.INSTANT,
 )
 
 data class GameProgress(
@@ -22,6 +36,7 @@ data class GameProgress(
     val totalRebirthPointsEarned: Long = 0L,
     val totalRebirths: Long = 0L,
     val rebirthPerks: Map<RebirthPerkId, Int> = emptyMap(),
+    val keptUpgradeId: UpgradeId? = null,
     val unlockedAchievements: Set<String> = emptySet(),
     val unseenAchievements: Int = 0,
     val settings: GameSettings = GameSettings(),
@@ -50,6 +65,8 @@ class ActiveCoin(
     var animTimer: Float,
     var tier: CoinTier,
     var isGolden: Boolean = false,
+    var peakY: Float = y,
+    var maxFallDistance: Float = 0f,
 )
 
 class FloatingText(

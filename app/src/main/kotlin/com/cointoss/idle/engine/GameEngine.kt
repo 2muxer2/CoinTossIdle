@@ -3,6 +3,7 @@ package com.cointoss.idle.engine
 import com.cointoss.idle.model.AchievementCatalog
 import com.cointoss.idle.model.AchievementSpec
 import com.cointoss.idle.model.ActiveCoin
+import com.cointoss.idle.model.AutoClickMode
 import com.cointoss.idle.model.AutoZapLine
 import com.cointoss.idle.model.BouncePadInstance
 import com.cointoss.idle.model.BouncePadSide
@@ -152,6 +153,7 @@ class GameEngine(
             p.upgradeLevel(UpgradeId.COIN_VALUE),
             p.upgradeLevel(UpgradeId.COINS_PER_THROW),
             p.upgradeLevel(UpgradeId.THROW_DISCOUNT),
+            p.perkLevel(RebirthPerkId.FREE_THROWS),
         )
 
     fun isFreeEmergencyToss(): Boolean =
@@ -390,6 +392,8 @@ class GameEngine(
 
         val heightLevel = progress.upgradeLevel(UpgradeId.THROW_HEIGHT)
         val gravity = BASE_GRAVITY * UpgradeCatalog.throwHeightGravityFactor(heightLevel)
+        val gravityDiveLv = progress.upgradeLevel(UpgradeId.GRAVITY_DIVE)
+        val catchZoneSlow = UpgradeCatalog.gravityDiveSlowFactor(gravityDiveLv)
 
         val padCount = progress.upgradeLevel(UpgradeId.TRAMPOLINE).coerceIn(0, UpgradeCatalog.MAX_BOUNCE_PADS)
         val activePads = if (padCount > 0) UpgradeCatalog.bouncePadSpecs(padCount) else emptyList()
@@ -409,9 +413,20 @@ class GameEngine(
             val c = coins[idx]
             val prevY = c.y
 
-            c.vy += gravity * dt
+            val inCatchZone = gravityDiveLv > 0 && c.vy > 0f && c.y >= 0.62f
+            val stepScale = if (inCatchZone) catchZoneSlow else 1f
+            c.vy += gravity * dt * stepScale
             c.x += c.vx * dt
-            c.y += c.vy * dt
+            c.y += c.vy * dt * stepScale
+            if (c.y < c.peakY) {
+                c.peakY = c.y
+            }
+            if (c.vy > 0f) {
+                val fallen = (c.y - c.peakY).coerceAtLeast(0f)
+                if (fallen > c.maxFallDistance) {
+                    c.maxFallDistance = fallen
+                }
+            }
             c.animTimer += dt * (9f + min(6f, abs(c.vy) * 2.5f))
 
             var bouncedLeftPad = false
@@ -677,6 +692,13 @@ class GameEngine(
         val effectiveRadius = baseHitRadiusNorm * UpgradeCatalog.tapRadiusMultiplier(magnetLevel, magnetBoost)
         val radiusSq = effectiveRadius * effectiveRadius
 
+        if (magnetLevel > 0 || magnetBoost > 0) {
+            if (magnetPulses.size >= 8) {
+                magnetPulses.removeAt(0)
+            }
+            magnetPulses.add(MagnetPulse(x = normX, y = normY, radiusNorm = effectiveRadius))
+        }
+
         val matchedIndices = ArrayList<Int>(4)
         var closestIndex = -1
         var closestDistSq = Float.MAX_VALUE
@@ -713,13 +735,23 @@ class GameEngine(
     }
 
     private fun findBestAutoClickTargetIndex(): Int {
+        val mode = progress.settings.autoClickMode
         var bestIdx = -1
-        var bestVal = -1.0
+        var bestScore = -1.0
         for (i in coins.indices) {
             val c = coins[i]
-            if (c.y in 0.04f..0.97f && c.currentValue > bestVal) {
-                bestVal = c.currentValue
-                bestIdx = i
+            val eligible = when (mode) {
+                AutoClickMode.INSTANT -> c.y in 0.04f..0.97f
+                AutoClickMode.TOP -> c.y in 0.04f..0.38f || (c.y in 0.04f..0.60f && abs(c.vy) < 0.35f)
+                AutoClickMode.MIDDLE -> c.y in 0.32f..0.68f
+                AutoClickMode.BOTTOM -> c.vy > 0f && c.y in 0.60f..0.96f
+            }
+            if (eligible) {
+                val score = c.currentValue * (1.0 + c.maxFallDistance)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestIdx = i
+                }
             }
         }
         return bestIdx
@@ -732,13 +764,20 @@ class GameEngine(
         }
         val comboMult = currentComboMultiplier()
 
+        val fallMult = UpgradeCatalog.fallBonusMultiplier(
+            fallDistanceNorm = coin.maxFallDistance,
+            gravityDiveLevel = progress.upgradeLevel(UpgradeId.GRAVITY_DIVE),
+            fallMultiplierLevel = progress.upgradeLevel(UpgradeId.FALL_MULTIPLIER),
+            gravityMasteryPerkLevel = progress.perkLevel(RebirthPerkId.GRAVITY_MASTERY),
+        )
+
         val critChance = UpgradeCatalog.critChance(
             progress.upgradeLevel(UpgradeId.CRIT_CHANCE),
             progress.perkLevel(RebirthPerkId.MEGA_CRIT),
         )
         val isCrit = critChance > 0.0 && random.nextDouble() < critChance
         val critMult = if (isCrit) UpgradeCatalog.critMultiplier(progress.perkLevel(RebirthPerkId.MEGA_CRIT)) else 1.0
-        val payout = coin.currentValue * comboMult * critMult
+        val payout = coin.currentValue * fallMult * comboMult * critMult
 
         val newHighestTier = if (coin.tier.minValue > progress.highestTierReached.minValue) {
             coin.tier
@@ -770,17 +809,23 @@ class GameEngine(
         )
         if (progress.settings.floatingTextEnabled) {
             val formatted = NumberFormatter.formatMoney(payout, progress.settings.numberFormat)
+            val isBigDrop = fallMult >= 1.25
             val label = when {
                 isCrit && coin.isGolden -> "GOLD CRIT! +$formatted"
                 isCrit -> "CRIT! +$formatted"
                 coin.isGolden -> "GOLD! +$formatted"
+                isBigDrop -> "DROP ${String.format(java.util.Locale.US, "%.1fx", fallMult)}! +$formatted"
                 else -> "+$formatted"
             }
             addFloatingText(
                 x = coin.x,
                 y = coin.y - 0.02f,
                 text = label,
-                colorArgb = if (isCrit || coin.isGolden) 0xFFFFD54F.toInt() else 0xFF4ADE80.toInt(),
+                colorArgb = when {
+                    isCrit || coin.isGolden -> 0xFFFFD54F.toInt()
+                    isBigDrop -> 0xFF38BDF8.toInt()
+                    else -> 0xFF4ADE80.toInt()
+                },
                 isCrit = isCrit || coin.isGolden,
             )
         }
@@ -842,6 +887,8 @@ class GameEngine(
         val superSpringsLv = progress.perkLevel(RebirthPerkId.SUPER_SPRINGS)
         val turboAutoLv = progress.perkLevel(RebirthPerkId.TURBO_AUTOMATION)
         val magnetBoostLv = progress.perkLevel(RebirthPerkId.AUTO_MAGNET_BOOST)
+        val keepUpgradeLv = progress.perkLevel(RebirthPerkId.KEEP_UPGRADE)
+        val keepAllLv = progress.perkLevel(RebirthPerkId.KEEP_ALL_FRACTION)
 
         val startingUpgrades = mutableMapOf<UpgradeId, Int>()
         val startingCoinLv = RebirthCatalog.startingCoinValueLevelsForHeadStart(headStartLv)
@@ -849,6 +896,31 @@ class GameEngine(
         if (superSpringsLv > 0) startingUpgrades[UpgradeId.TRAMPOLINE] = 1
         if (turboAutoLv > 0) startingUpgrades[UpgradeId.AUTO_THROWER] = 1
         if (magnetBoostLv > 0) startingUpgrades[UpgradeId.TAP_MAGNET] = 1
+
+        // Legacy Carryover: keep a percentage of all regular upgrade levels
+        val keepFrac = RebirthCatalog.keepAllFraction(keepAllLv)
+        if (keepFrac > 0.0) {
+            for ((id, oldLv) in progress.upgradeLevels) {
+                val kept = (oldLv * keepFrac).toInt().coerceIn(0, id.maxLevel)
+                if (kept > (startingUpgrades[id] ?: 0)) {
+                    startingUpgrades[id] = kept
+                }
+            }
+        }
+
+        // Heirloom Vault: keep 1 chosen upgrade up to maxKeptUpgradeLevel
+        if (keepUpgradeLv > 0) {
+            val chosenId = progress.keptUpgradeId
+                ?: progress.upgradeLevels.maxByOrNull { it.value }?.key
+            if (chosenId != null) {
+                val oldLv = progress.upgradeLevel(chosenId)
+                val maxKeep = RebirthCatalog.maxKeptUpgradeLevel(keepUpgradeLv)
+                val keptLv = min(oldLv, maxKeep).coerceIn(0, chosenId.maxLevel)
+                if (keptLv > (startingUpgrades[chosenId] ?: 0)) {
+                    startingUpgrades[chosenId] = keptLv
+                }
+            }
+        }
 
         val startingCash = max(
             GameProgress.STARTING_MONEY,
@@ -915,6 +987,14 @@ class GameEngine(
         val events = mutableListOf(SoundEvent.UPGRADE_BUY)
         checkAchievements(events)
         return events
+    }
+
+    fun setKeptUpgrade(id: UpgradeId) {
+        progress = progress.copy(
+            keptUpgradeId = id,
+            saveRevision = progress.saveRevision + 1L,
+        )
+        dirtySinceLastSave = true
     }
 
     fun updateSettings(transform: (GameSettings) -> GameSettings) {

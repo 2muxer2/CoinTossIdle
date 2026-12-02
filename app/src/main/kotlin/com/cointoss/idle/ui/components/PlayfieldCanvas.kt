@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cointoss.idle.engine.GameEngine
 import com.cointoss.idle.model.AchievementSpec
+import com.cointoss.idle.model.AutoClickMode
 import com.cointoss.idle.model.BouncePadSide
 import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.NumberFormatMode
@@ -64,10 +65,12 @@ fun PlayfieldCanvas(
     numberFormat: NumberFormatMode,
     autoThrowerUnlocked: Boolean,
     autoClickerUnlocked: Boolean,
+    autoClickMode: AutoClickMode,
     bannerAchievement: AchievementSpec?,
     metrics: ResponsiveMetrics,
     onTapPlayfield: (normX: Float, normY: Float, baseHitRadiusNorm: Float) -> Unit,
     onTossButtonClick: () -> Unit,
+    onCycleAutoClickMode: () -> Unit,
     onDismissAchievementBanner: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -286,19 +289,20 @@ fun PlayfieldCanvas(
                 }
             }
 
-            // 5. Automation corner gadgets (tucked neatly on ground strip)
-            val gadgetSize = (min(w, h) * 0.095f).roundToInt().coerceIn(28, 56)
-            val autoCursorLeft = (w * 0.02f).roundToInt()
-            val autoCursorTop = (groundY - gadgetSize * 0.75f).roundToInt()
+            // 5. Automation corner gadgets (tucked cleanly at top-right, well clear of Bounce Pads)
+            val gadgetSize = (min(w, h) * 0.085f).roundToInt().coerceIn(26, 50)
+            val gadgetTop = (h * 0.018f).roundToInt().coerceAtLeast(6)
+            val autoCursorLeft = (w - gadgetSize - (w * 0.025f)).roundToInt()
+            val cannonLeft = (autoCursorLeft - gadgetSize - (w * 0.015f)).roundToInt()
             val zapOrigin = Offset(
-                x = autoCursorLeft + gadgetSize * 0.55f,
-                y = autoCursorTop + gadgetSize * 0.30f,
+                x = autoCursorLeft + gadgetSize * 0.45f,
+                y = gadgetTop + gadgetSize * 0.75f,
             )
 
             if (autoClickerUnlocked) {
                 drawImage(
                     image = sprites.autoCursor,
-                    dstOffset = IntOffset(autoCursorLeft, autoCursorTop),
+                    dstOffset = IntOffset(autoCursorLeft, gadgetTop),
                     dstSize = IntSize(gadgetSize, gadgetSize),
                     filterQuality = FilterQuality.None,
                 )
@@ -306,18 +310,26 @@ fun PlayfieldCanvas(
             if (autoThrowerUnlocked) {
                 drawImage(
                     image = sprites.cannon,
-                    dstOffset = IntOffset((w * 0.11f).roundToInt(), (groundY - gadgetSize * 0.65f).roundToInt()),
+                    dstOffset = IntOffset(
+                        if (autoClickerUnlocked) cannonLeft else autoCursorLeft,
+                        gadgetTop,
+                    ),
                     dstSize = IntSize(gadgetSize, gadgetSize),
                     filterQuality = FilterQuality.None,
                 )
             }
 
-            // 6. Auto-clicker pixel zap lines & magnet pulse rings
+            // 6. Auto-clicker pixel zap lines & Tap Magnet visual range pulses
             for (i in engine.magnetPulses.indices) {
                 val m = engine.magnetPulses[i]
                 val progress = (m.age / m.maxAge).coerceIn(0f, 1f)
                 val alpha = (1f - progress) * 0.85f
-                val radPx = m.radiusNorm * min(w, h) * (0.45f + 0.55f * progress)
+                val radPx = m.radiusNorm * min(w, h) * (0.78f + 0.22f * progress)
+                drawCircle(
+                    color = RetroColors.Cyan.copy(alpha = alpha * 0.16f),
+                    radius = radPx,
+                    center = Offset(m.x * w, m.y * h),
+                )
                 drawCircle(
                     color = RetroColors.Cyan.copy(alpha = alpha),
                     radius = radPx,
@@ -446,6 +458,27 @@ fun PlayfieldCanvas(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = metrics.sp(11f),
                     color = RetroColors.Gold,
+                )
+            }
+        }
+
+        // Compact Auto-Clicker aim selector pill (top-right, right below automation icons)
+        if (autoClickerUnlocked) {
+            PixelButton(
+                onClick = onCycleAutoClickMode,
+                backgroundColor = RetroColors.PanelDark,
+                highlightColor = RetroColors.Cyan,
+                contentPadding = PaddingValues(horizontal = metrics.s(7f), vertical = metrics.s(3f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = metrics.s(44f), end = metrics.s(8f)),
+            ) {
+                Text(
+                    text = "AIM: ${autoClickMode.shortLabel}",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = metrics.sp(9.5f),
+                    color = RetroColors.Cyan,
                 )
             }
         }
