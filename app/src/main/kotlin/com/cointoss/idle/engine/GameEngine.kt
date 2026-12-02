@@ -294,7 +294,13 @@ class GameEngine(
                 val targetApexY = minApexY + random.nextFloat() * (maxApexY - minApexY)
                 val deltaY = (1.03f - targetApexY).coerceAtLeast(0.35f)
                 val vy = -sqrt(2f * gravity * deltaY)
-                val vx = (0.5f - spawnX) * 0.28f + (random.nextFloat() - 0.5f) * 0.26f
+                val hasSidePads = progress.upgradeLevel(UpgradeId.TRAMPOLINE) >= 4
+                val vx = if (hasSidePads) {
+                    val outward = (spawnX - 0.5f) * 0.55f
+                    (outward + (random.nextFloat() - 0.5f) * 0.48f).coerceIn(-0.62f, 0.62f)
+                } else {
+                    (0.5f - spawnX) * 0.22f + (random.nextFloat() - 0.5f) * 0.30f
+                }
 
                 val isGolden = goldenChance > 0.0 && random.nextDouble() < goldenChance
                 val coinValue = baseVal * stackMultiplier * (if (isGolden) goldenMult else 1.0)
@@ -438,36 +444,52 @@ class GameEngine(
                     when (pad.side) {
                         BouncePadSide.BOTTOM -> {
                             if (c.vy > 0f &&
-                                prevY < pad.centerY &&
+                                prevY < pad.centerY + 0.02f &&
                                 c.y >= pad.centerY &&
-                                abs(c.x - pad.centerX) <= pad.spanNorm * 0.5f + 0.03f
+                                abs(c.x - pad.centerX) <= pad.spanNorm * 0.5f + 0.04f
                             ) {
-                                c.y = pad.centerY - 0.005f
-                                c.vy = -max(1.02f, abs(c.vy) * 0.90f).coerceAtMost(1.75f)
-                                c.vx = (c.vx + (c.x - pad.centerX) * 0.60f).coerceIn(-0.55f, 0.55f)
+                                c.y = pad.centerY - 0.006f
+                                // Scale upward bounce with current gravity so coins stay inside the playfield and reach side pads
+                                val targetRise = 0.46f + random.nextFloat() * 0.22f
+                                c.vy = -sqrt(2f * gravity * targetRise)
+                                // Give a lively pinball horizontal kick toward side pads when side pads are unlocked
+                                val kick = if (padCount >= 4) {
+                                    val dir = if (abs(c.vx) > 0.08f) {
+                                        if (c.vx >= 0f) 1f else -1f
+                                    } else {
+                                        if (c.x >= 0.5f) 1f else -1f
+                                    }
+                                    val baseKick = max(0.34f, abs(c.vx) * 1.15f)
+                                    (dir * baseKick + (c.x - pad.centerX) * 0.70f).coerceIn(-0.68f, 0.68f)
+                                } else {
+                                    (c.vx + (c.x - pad.centerX) * 0.65f).coerceIn(-0.55f, 0.55f)
+                                }
+                                c.vx = kick
                                 applyPadBounceReward(c, pad, trampBounceMult, overchargeChance, events)
                             }
                         }
                         BouncePadSide.LEFT -> {
                             if (c.vx < 0f &&
-                                c.x <= 0.075f &&
-                                abs(c.y - pad.centerY) <= pad.spanNorm * 0.5f + 0.035f
+                                c.x <= 0.095f &&
+                                abs(c.y - pad.centerY) <= pad.spanNorm * 0.5f + 0.045f
                             ) {
-                                c.x = 0.078f
-                                c.vx = max(0.36f, abs(c.vx) * 1.15f).coerceAtMost(0.62f)
-                                c.vy = min(c.vy, -0.52f)
+                                c.x = 0.098f
+                                c.vx = max(0.42f, abs(c.vx) * 1.18f).coerceAtMost(0.72f)
+                                val upwardBoost = -sqrt(2f * gravity * 0.24f)
+                                c.vy = min(c.vy, upwardBoost)
                                 bouncedLeftPad = true
                                 applyPadBounceReward(c, pad, trampBounceMult, overchargeChance, events)
                             }
                         }
                         BouncePadSide.RIGHT -> {
                             if (c.vx > 0f &&
-                                c.x >= 0.925f &&
-                                abs(c.y - pad.centerY) <= pad.spanNorm * 0.5f + 0.035f
+                                c.x >= 0.905f &&
+                                abs(c.y - pad.centerY) <= pad.spanNorm * 0.5f + 0.045f
                             ) {
-                                c.x = 0.922f
-                                c.vx = -max(0.36f, abs(c.vx) * 1.15f).coerceAtMost(0.62f)
-                                c.vy = min(c.vy, -0.52f)
+                                c.x = 0.902f
+                                c.vx = -max(0.42f, abs(c.vx) * 1.18f).coerceAtMost(0.72f)
+                                val upwardBoost = -sqrt(2f * gravity * 0.24f)
+                                c.vy = min(c.vy, upwardBoost)
                                 bouncedRightPad = true
                                 applyPadBounceReward(c, pad, trampBounceMult, overchargeChance, events)
                             }
@@ -632,8 +654,37 @@ class GameEngine(
         }
     }
 
+    private fun currentTrampolineMaxBounces(): Int {
+        val padCount = progress.upgradeLevel(UpgradeId.TRAMPOLINE).coerceIn(0, UpgradeCatalog.MAX_BOUNCE_PADS)
+        val bouncePowerLv = progress.upgradeLevel(UpgradeId.BOUNCE_POWER)
+        return UpgradeCatalog.trampolineMaxBounces(padCount, bouncePowerLv)
+    }
+
+    private fun isCoinEligibleForAutoClick(
+        c: ActiveCoin,
+        mode: AutoClickMode,
+        trampMaxBounces: Int,
+    ): Boolean = when (mode) {
+        AutoClickMode.INSTANT -> c.y in 0.04f..0.97f
+        AutoClickMode.TOP -> c.y in 0.04f..0.38f || (c.y in 0.04f..0.60f && abs(c.vy) < 0.35f)
+        AutoClickMode.MIDDLE -> c.y in 0.32f..0.68f
+        AutoClickMode.BOTTOM -> {
+            val finishedBouncing = trampMaxBounces <= 0 || c.bounces >= trampMaxBounces
+            (finishedBouncing && c.vy > 0f && c.y in 0.60f..0.97f) || c.y in 0.87f..0.98f
+        }
+        AutoClickMode.BOUNCED -> {
+            if (trampMaxBounces > 0) {
+                (c.bounces >= trampMaxBounces && c.y in 0.04f..0.97f) || c.y in 0.87f..0.98f
+            } else {
+                c.vy > 0f && c.y in 0.55f..0.97f
+            }
+        }
+    }
+
     private fun performAutoClick(events: MutableList<SoundEvent>) {
-        val targetIndex = findBestAutoClickTargetIndex()
+        val mode = progress.settings.autoClickMode
+        val trampMaxBounces = currentTrampolineMaxBounces()
+        val targetIndex = findBestAutoClickTargetIndex(mode, trampMaxBounces)
         if (targetIndex < 0) return
 
         val target = coins[targetIndex]
@@ -656,7 +707,7 @@ class GameEngine(
         val matchedIndices = ArrayList<Int>(6)
         for (i in coins.indices) {
             val c = coins[i]
-            if (c.y !in 0.02f..0.98f) continue
+            if (!isCoinEligibleForAutoClick(c, mode, trampMaxBounces)) continue
             val dx = c.x - targetX
             val dy = c.y - targetY
             if (dx * dx + dy * dy <= radiusSq) {
@@ -734,19 +785,15 @@ class GameEngine(
         return events
     }
 
-    private fun findBestAutoClickTargetIndex(): Int {
-        val mode = progress.settings.autoClickMode
+    private fun findBestAutoClickTargetIndex(
+        mode: AutoClickMode = progress.settings.autoClickMode,
+        trampMaxBounces: Int = currentTrampolineMaxBounces(),
+    ): Int {
         var bestIdx = -1
         var bestScore = -1.0
         for (i in coins.indices) {
             val c = coins[i]
-            val eligible = when (mode) {
-                AutoClickMode.INSTANT -> c.y in 0.04f..0.97f
-                AutoClickMode.TOP -> c.y in 0.04f..0.38f || (c.y in 0.04f..0.60f && abs(c.vy) < 0.35f)
-                AutoClickMode.MIDDLE -> c.y in 0.32f..0.68f
-                AutoClickMode.BOTTOM -> c.vy > 0f && c.y in 0.60f..0.96f
-            }
-            if (eligible) {
+            if (isCoinEligibleForAutoClick(c, mode, trampMaxBounces)) {
                 val score = c.currentValue * (1.0 + c.maxFallDistance)
                 if (score > bestScore) {
                     bestScore = score

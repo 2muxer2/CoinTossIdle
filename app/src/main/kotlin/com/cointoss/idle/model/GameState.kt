@@ -4,7 +4,8 @@ enum class AutoClickMode(val label: String, val shortLabel: String) {
     INSTANT("As Soon As Appears", "ASAP"),
     TOP("Near Top / Apex", "TOP"),
     MIDDLE("Middle Zone", "MID"),
-    BOTTOM("Near Bottom (Fall Bonus)", "LOW"),
+    BOTTOM("Bottom + After Bounces", "LOW"),
+    BOUNCED("After Max Bounces", "BNC"),
     ;
 
     fun next(): AutoClickMode {

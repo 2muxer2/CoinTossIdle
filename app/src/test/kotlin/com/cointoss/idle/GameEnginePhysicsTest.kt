@@ -416,4 +416,33 @@ class GameEnginePhysicsTest {
         }
         assertEquals(0, engine.coins.size)
     }
+
+    @Test
+    fun `auto clicker BOUNCED mode waits for max bounces and magnet does not snipe unbounced coins`() {
+        val engine = GameEngine(
+            GameProgress(
+                money = 500.0,
+                upgradeLevels = mapOf(
+                    UpgradeId.AUTO_CLICKER to 20,
+                    UpgradeId.TAP_MAGNET to 6,
+                    UpgradeId.TRAMPOLINE to 3, // max bounces = 3
+                    UpgradeId.COINS_PER_THROW to 1, // 2 coins
+                ),
+                settings = com.cointoss.idle.model.GameSettings(
+                    autoClickMode = com.cointoss.idle.model.AutoClickMode.BOUNCED,
+                ),
+            ),
+            Random(33),
+        )
+        engine.tossCoins()
+        assertEquals(2, engine.coins.size)
+        // Coin 0: finished bouncing (3 bounces), Coin 1: right next to it but 0 bounces
+        engine.coins[0].apply { x = 0.50f; y = 0.50f; vx = 0f; vy = 0f; bounces = 3 }
+        engine.coins[1].apply { x = 0.52f; y = 0.50f; vx = 0f; vy = 0f; bounces = 0 }
+
+        repeat(20) { engine.step(0.02f) }
+        // Only Coin 0 should be collected; Coin 1 must stay airborne to hit Bounce Pads!
+        assertEquals(1, engine.coins.size)
+        assertEquals(0, engine.coins.first().bounces)
+    }
 }
