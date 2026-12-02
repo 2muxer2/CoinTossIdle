@@ -107,6 +107,12 @@ object AchievementCatalog {
         AchievementSpec("REBIRTH_3_TIMES", "Cycle Breaker", "Perform 3 Rebirths") {
             it.totalRebirths >= 3L
         },
+        AchievementSpec("FIRST_BUFF_COIN", "Lucky Charm", "Catch your first Rare Buff Coin") {
+            it.totalBuffCoinsCaught >= 1L
+        },
+        AchievementSpec("BUFF_COINS_10", "Buff Hunter", "Catch 10 Rare Buff Coins") {
+            it.totalBuffCoinsCaught >= 10L
+        },
     )
 
     fun multiplierFor(unlockedCount: Int): Double {

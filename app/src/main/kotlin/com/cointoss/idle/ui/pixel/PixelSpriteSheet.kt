@@ -9,6 +9,8 @@ class PixelSpriteSheet {
     private val coinFrames = EnumMap<CoinTier, List<ImageBitmap>>(CoinTier::class.java)
     private val goldenCoinFrames: List<ImageBitmap> =
         PixelSpriteRenderer.createGoldenCoinSpinFrames().map { it.asImageBitmap() }
+    private val buffCoinFrames: List<ImageBitmap> =
+        PixelSpriteRenderer.createBuffCoinSpinFrames().map { it.asImageBitmap() }
 
     val trampolineNormal: ImageBitmap = PixelSpriteRenderer.createTrampolineBitmap(squashed = false).asImageBitmap()
     val trampolineSquashed: ImageBitmap = PixelSpriteRenderer.createTrampolineBitmap(squashed = true).asImageBitmap()
@@ -41,4 +43,9 @@ class PixelSpriteSheet {
     }
 
     fun goldenCoinFront(): ImageBitmap = goldenCoinFrames[0]
+
+    fun buffCoinFrame(animTimer: Float): ImageBitmap {
+        val idx = (animTimer.toInt() and 3)
+        return buffCoinFrames[idx]
+    }
 }

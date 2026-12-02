@@ -31,6 +31,15 @@ object PixelSpriteRenderer {
         )
     }
 
+    fun createBuffCoinSpinFrames(): List<Bitmap> {
+        return listOf(
+            renderBuffCoinFront(),
+            renderBuffCoinThreeQuarter(flip = false),
+            renderBuffCoinEdge(),
+            renderBuffCoinThreeQuarter(flip = true),
+        )
+    }
+
     fun renderCoinBitmapForWidget(tier: CoinTier, sizePx: Int = 96): Bitmap {
         val cached = widgetBitmapCache[tier]
         if (cached != null && !cached.isRecycled) return cached
@@ -545,6 +554,112 @@ object PixelSpriteRenderer {
             } else {
                 bmp.setPixel(7, y, if (y < 7) highlight else body)
                 bmp.setPixel(8, y, if (y > 9) shadow else rim)
+            }
+        }
+        return bmp
+    }
+
+    private fun renderBuffCoinFront(): Bitmap {
+        val outline = 0xFF2E1065.toInt()
+        val rim = 0xFFEC4899.toInt()
+        val body = 0xFFA855F7.toInt()
+        val highlight = 0xFF67E8F9.toInt()
+        val shadow = 0xFF6B21A8.toInt()
+        val bolt = 0xFFFFFBEB.toInt()
+        val gold = 0xFFFFD54F.toInt()
+
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 16) {
+            for (x in 0 until 16) {
+                val dx = x - 7.5f
+                val dy = y - 7.5f
+                val metric = kotlin.math.max(kotlin.math.abs(dx), kotlin.math.abs(dy)) * 0.72f +
+                    (kotlin.math.abs(dx) + kotlin.math.abs(dy)) * 0.42f
+                val color = when {
+                    metric > 7.4f -> Color.TRANSPARENT
+                    metric > 6.3f -> outline
+                    metric > 5.0f -> if (dx + dy < 0f) highlight else rim
+                    else -> when {
+                        dx + dy < -3.5f -> highlight
+                        dx + dy > 4.0f -> shadow
+                        else -> body
+                    }
+                }
+                bmp.setPixel(x, y, color)
+            }
+        }
+        // Crisp lightning bolt emblem in center
+        val boltPixels = arrayOf(
+            8 to 3, 9 to 3,
+            7 to 4, 8 to 4,
+            6 to 5, 7 to 5,
+            5 to 6, 6 to 6, 7 to 6, 8 to 6, 9 to 6, 10 to 6,
+            6 to 7, 7 to 7, 8 to 7, 9 to 7, 10 to 7,
+            8 to 8, 9 to 8,
+            7 to 9, 8 to 9,
+            6 to 10, 7 to 10,
+            6 to 11, 7 to 11,
+        )
+        for ((bx, by) in boltPixels) {
+            if (bx + 1 in 2..13 && by + 1 in 2..13) {
+                bmp.setPixel(bx + 1, by + 1, outline)
+            }
+        }
+        for ((bx, by) in boltPixels) {
+            bmp.setPixel(bx, by, if (by <= 6) bolt else gold)
+        }
+        return bmp
+    }
+
+    private fun renderBuffCoinThreeQuarter(flip: Boolean): Bitmap {
+        val outline = 0xFF2E1065.toInt()
+        val rim = 0xFFEC4899.toInt()
+        val body = 0xFFA855F7.toInt()
+        val highlight = 0xFF67E8F9.toInt()
+        val shadow = 0xFF6B21A8.toInt()
+        val bolt = 0xFFFFFBEB.toInt()
+
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        for (y in 1..14) {
+            val ry = (y - 7.5f) / 6.5f
+            val halfW = kotlin.math.sqrt((1f - ry * ry).coerceAtLeast(0f)) * 4.5f
+            val minX = (7.5f - halfW).toInt().coerceIn(2, 13)
+            val maxX = (7.5f + halfW).toInt().coerceIn(2, 13)
+            for (x in minX..maxX) {
+                val isBorder = (x == minX || x == maxX || y == 1 || y == 14)
+                val color = when {
+                    isBorder -> outline
+                    (flip && x == maxX - 1) || (!flip && x == minX + 1) -> highlight
+                    (flip && x == minX + 1) || (!flip && x == maxX - 1) -> rim
+                    y < 5 -> highlight
+                    y > 10 -> shadow
+                    else -> body
+                }
+                bmp.setPixel(x, y, color)
+            }
+        }
+        for (y in 4..11) {
+            bmp.setPixel(7, y, bolt)
+        }
+        return bmp
+    }
+
+    private fun renderBuffCoinEdge(): Bitmap {
+        val outline = 0xFF2E1065.toInt()
+        val rim = 0xFFEC4899.toInt()
+        val body = 0xFFA855F7.toInt()
+        val highlight = 0xFF67E8F9.toInt()
+
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        for (y in 1..14) {
+            bmp.setPixel(6, y, outline)
+            bmp.setPixel(9, y, outline)
+            if (y == 1 || y == 14) {
+                bmp.setPixel(7, y, outline)
+                bmp.setPixel(8, y, outline)
+            } else {
+                bmp.setPixel(7, y, if (y < 7) highlight else body)
+                bmp.setPixel(8, y, rim)
             }
         }
         return bmp

@@ -23,6 +23,76 @@ data class GameSettings(
     val autoClickMode: AutoClickMode = AutoClickMode.INSTANT,
 )
 
+enum class CoinBuffType(
+    val title: String,
+    val badgeText: String,
+    val durationSec: Float,
+    val moneyMultiplier: Double,
+    val colorArgb: Int,
+    val weight: Int,
+) {
+    FRENZY_10X(
+        title = "10x FRENZY",
+        badgeText = "10x!",
+        durationSec = 15f,
+        moneyMultiplier = 10.0,
+        colorArgb = 0xFFFFD54F.toInt(),
+        weight = 30,
+    ),
+    GOLD_RUSH(
+        title = "GOLD RUSH",
+        badgeText = "GOLD!",
+        durationSec = 12f,
+        moneyMultiplier = 1.0,
+        colorArgb = 0xFFFFE066.toInt(),
+        weight = 25,
+    ),
+    COIN_STORM(
+        title = "COIN STORM",
+        badgeText = "STORM!",
+        durationSec = 8f,
+        moneyMultiplier = 1.0,
+        colorArgb = 0xFF38BDF8.toInt(),
+        weight = 22,
+    ),
+    SUPER_CRIT(
+        title = "CRIT OVERDRIVE",
+        badgeText = "CRIT!",
+        durationSec = 10f,
+        moneyMultiplier = 1.0,
+        colorArgb = 0xFF4ADE80.toInt(),
+        weight = 15,
+    ),
+    HYPER_SPEED(
+        title = "TURBO 3x",
+        badgeText = "TURBO!",
+        durationSec = 12f,
+        moneyMultiplier = 3.0,
+        colorArgb = 0xFFE879F9.toInt(),
+        weight = 12,
+    ),
+    JACKPOT_666(
+        title = "666x JACKPOT",
+        badgeText = "666x!",
+        durationSec = 6f,
+        moneyMultiplier = 666.0,
+        colorArgb = 0xFFFB7185.toInt(),
+        weight = 3,
+    ),
+}
+
+class ActiveBuff(
+    val type: CoinBuffType,
+    var remainingSec: Float,
+    val totalSec: Float,
+)
+
+data class ActiveBuffSnapshot(
+    val type: CoinBuffType,
+    val remainingSec: Float,
+    val totalSec: Float,
+)
+
 data class GameProgress(
     val money: Double = STARTING_MONEY,
     val runMoneyEarned: Double = 0.0,
@@ -30,6 +100,7 @@ data class GameProgress(
     val lifetimeThrows: Long = 0L,
     val lifetimeCoinsClicked: Long = 0L,
     val totalCrits: Long = 0L,
+    val totalBuffCoinsCaught: Long = 0L,
     val highestBounceCaught: Int = 0,
     val highestTierReached: CoinTier = CoinTier.COPPER_1,
     val upgradeLevels: Map<UpgradeId, Int> = emptyMap(),
@@ -68,6 +139,7 @@ class ActiveCoin(
     var isGolden: Boolean = false,
     var peakY: Float = y,
     var maxFallDistance: Float = 0f,
+    var buffType: CoinBuffType? = null,
 )
 
 class FloatingText(

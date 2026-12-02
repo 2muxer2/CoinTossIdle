@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cointoss.idle.engine.GameEngine
 import com.cointoss.idle.model.AchievementSpec
+import com.cointoss.idle.model.ActiveBuffSnapshot
 import com.cointoss.idle.model.AutoClickMode
 import com.cointoss.idle.model.BouncePadSide
 import com.cointoss.idle.model.CoinTier
@@ -62,6 +66,7 @@ fun PlayfieldCanvas(
     canAffordThrow: Boolean,
     isEmergencyFreeToss: Boolean,
     comboMultiplier: Double,
+    activeBuffs: List<ActiveBuffSnapshot>,
     numberFormat: NumberFormatMode,
     autoThrowerUnlocked: Boolean,
     autoClickerUnlocked: Boolean,
@@ -365,7 +370,28 @@ fun PlayfieldCanvas(
                 val coin = engine.coins[i]
                 val cx = (coin.x * w).roundToInt()
                 val cy = (coin.y * h).roundToInt()
-                if (coin.isGolden) {
+                val buff = coin.buffType
+                if (buff != null) {
+                    val buffColor = Color(buff.colorArgb)
+                    val pulse = 0.28f + 0.18f * ((coin.animTimer.toInt() and 1).toFloat())
+                    drawCircle(
+                        color = buffColor.copy(alpha = pulse),
+                        radius = halfCoin * 1.42f,
+                        center = Offset(cx.toFloat(), cy.toFloat()),
+                    )
+                    drawCircle(
+                        color = buffColor.copy(alpha = 0.90f),
+                        radius = halfCoin * 1.24f,
+                        center = Offset(cx.toFloat(), cy.toFloat()),
+                        style = Stroke(width = 2.5f * metrics.scale),
+                    )
+                    val sparkPx = (coinSizePx * 0.11f).coerceAtLeast(3.5f)
+                    val sparkOffset = halfCoin * 1.05f
+                    drawRect(color = Color.White, topLeft = Offset(cx - sparkOffset, cy - sparkOffset), size = Size(sparkPx, sparkPx))
+                    drawRect(color = buffColor, topLeft = Offset(cx + sparkOffset - sparkPx, cy - sparkOffset), size = Size(sparkPx, sparkPx))
+                    drawRect(color = buffColor, topLeft = Offset(cx - sparkOffset, cy + sparkOffset - sparkPx), size = Size(sparkPx, sparkPx))
+                    drawRect(color = Color.White, topLeft = Offset(cx + sparkOffset - sparkPx, cy + sparkOffset - sparkPx), size = Size(sparkPx, sparkPx))
+                } else if (coin.isGolden) {
                     val pulse = 0.24f + 0.14f * ((coin.animTimer.toInt() and 1).toFloat())
                     drawCircle(
                         color = RetroColors.Gold.copy(alpha = pulse),
@@ -390,10 +416,10 @@ fun PlayfieldCanvas(
                         size = Size(sparkPx, sparkPx),
                     )
                 }
-                val frame = if (coin.isGolden) {
-                    sprites.goldenCoinFrame(coin.animTimer)
-                } else {
-                    sprites.coinFrame(coin.tier, coin.animTimer)
+                val frame = when {
+                    buff != null -> sprites.buffCoinFrame(coin.animTimer)
+                    coin.isGolden -> sprites.goldenCoinFrame(coin.animTimer)
+                    else -> sprites.coinFrame(coin.tier, coin.animTimer)
                 }
                 drawImage(
                     image = frame,
@@ -402,7 +428,16 @@ fun PlayfieldCanvas(
                     filterQuality = FilterQuality.None,
                 )
 
-                if (coin.bounces > 0 || coin.stackMultiplier > 1) {
+                if (buff != null) {
+                    badgePaint.textSize = 11.5f * density * metrics.scale
+                    badgePaint.color = buff.colorArgb
+                    drawContext.canvas.nativeCanvas.drawText(
+                        buff.badgeText,
+                        cx.toFloat(),
+                        (cy - halfCoin - 6).toFloat(),
+                        badgePaint,
+                    )
+                } else if (coin.bounces > 0 || coin.stackMultiplier > 1) {
                     val label = buildString {
                         if (coin.stackMultiplier > 1) append("x${coin.stackMultiplier} ")
                         if (coin.bounces > 0) append("B${coin.bounces}")
@@ -442,23 +477,76 @@ fun PlayfieldCanvas(
             }
         }
 
-        // Combo multiplier pill (top-left)
-        if (comboMultiplier > 1.005) {
-            Box(
+        // Top-left status stack: Combo pill + Active Timed Buff countdown pills
+        if (comboMultiplier > 1.005 || activeBuffs.isNotEmpty()) {
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(metrics.s(8f))
-                    .background(RetroColors.PanelDark.copy(alpha = 0.88f))
-                    .border(2.dp, RetroColors.Gold)
-                    .padding(horizontal = metrics.s(8f), vertical = metrics.s(4f)),
+                    .padding(metrics.s(8f)),
+                verticalArrangement = Arrangement.spacedBy(metrics.s(4f)),
             ) {
-                Text(
-                    text = String.format(java.util.Locale.US, "COMBO %.2fx!", comboMultiplier),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = metrics.sp(11f),
-                    color = RetroColors.Gold,
-                )
+                if (comboMultiplier > 1.005) {
+                    Box(
+                        modifier = Modifier
+                            .background(RetroColors.PanelDark.copy(alpha = 0.88f))
+                            .border(2.dp, RetroColors.Gold)
+                            .padding(horizontal = metrics.s(8f), vertical = metrics.s(4f)),
+                    ) {
+                        Text(
+                            text = String.format(java.util.Locale.US, "COMBO %.2fx!", comboMultiplier),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = metrics.sp(11f),
+                            color = RetroColors.Gold,
+                        )
+                    }
+                }
+                for (buff in activeBuffs) {
+                    val buffColor = Color(buff.type.colorArgb)
+                    val frac = (buff.remainingSec / buff.totalSec.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+                    Column(
+                        modifier = Modifier
+                            .width(metrics.s(132f))
+                            .background(RetroColors.PanelDark.copy(alpha = 0.90f))
+                            .border(2.dp, buffColor)
+                            .padding(horizontal = metrics.s(6f), vertical = metrics.s(3f)),
+                        verticalArrangement = Arrangement.spacedBy(metrics.s(2f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = buff.type.title,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = metrics.sp(9.5f),
+                                color = buffColor,
+                            )
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1fs", buff.remainingSec.coerceAtLeast(0f)),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = metrics.sp(9.5f),
+                                color = RetroColors.TextLight,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(metrics.s(4f))
+                                .background(RetroColors.BgDeep),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .fillMaxHeight()
+                                    .background(buffColor),
+                            )
+                        }
+                    }
+                }
             }
         }
 

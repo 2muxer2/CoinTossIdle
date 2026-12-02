@@ -15,6 +15,7 @@ import com.cointoss.idle.audio.ChiptuneSoundEngine
 import com.cointoss.idle.data.GameStorage
 import com.cointoss.idle.engine.GameEngine
 import com.cointoss.idle.model.AchievementSpec
+import com.cointoss.idle.model.ActiveBuffSnapshot
 import com.cointoss.idle.model.BuyMode
 import com.cointoss.idle.model.CoinTier
 import com.cointoss.idle.model.GameProgress
@@ -47,6 +48,7 @@ data class HudUiState(
     val canAffordThrow: Boolean = true,
     val isEmergencyFreeToss: Boolean = false,
     val comboMultiplier: Double = 1.0,
+    val activeBuffs: List<ActiveBuffSnapshot> = emptyList(),
     val rebirthGoal: Double = RebirthCatalog.REBIRTH_THRESHOLD,
     val claimableRebirthPoints: Long = 0L,
     val buyMode: BuyMode = BuyMode.X1,
@@ -402,6 +404,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             canAffordThrow = p.money >= throwCost,
             isEmergencyFreeToss = engine.isFreeEmergencyToss(),
             comboMultiplier = engine.currentComboMultiplier(p),
+            activeBuffs = engine.activeBuffSnapshots(),
             rebirthGoal = rebirthGoal,
             claimableRebirthPoints = claimable,
             buyMode = current?.buyMode ?: BuyMode.X1,

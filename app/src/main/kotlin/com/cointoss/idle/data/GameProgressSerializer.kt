@@ -24,6 +24,7 @@ object GameProgressSerializer {
         root.put("lifetimeThrows", progress.lifetimeThrows)
         root.put("lifetimeCoinsClicked", progress.lifetimeCoinsClicked)
         root.put("totalCrits", progress.totalCrits)
+        root.put("totalBuffCoinsCaught", progress.totalBuffCoinsCaught)
         root.put("highestBounceCaught", progress.highestBounceCaught)
         root.put("highestTierReached", progress.highestTierReached.name)
         root.put("rebirthPoints", progress.rebirthPoints)
@@ -127,6 +128,7 @@ object GameProgressSerializer {
                 lifetimeThrows = root.optLong("lifetimeThrows", 0L).coerceAtLeast(0L),
                 lifetimeCoinsClicked = root.optLong("lifetimeCoinsClicked", 0L).coerceAtLeast(0L),
                 totalCrits = root.optLong("totalCrits", 0L).coerceAtLeast(0L),
+                totalBuffCoinsCaught = root.optLong("totalBuffCoinsCaught", 0L).coerceAtLeast(0L),
                 highestBounceCaught = root.optInt("highestBounceCaught", 0).coerceAtLeast(0),
                 highestTierReached = tier,
                 upgradeLevels = upgrades,

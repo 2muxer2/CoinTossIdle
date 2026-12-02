@@ -445,4 +445,41 @@ class GameEnginePhysicsTest {
         assertEquals(1, engine.coins.size)
         assertEquals(0, engine.coins.first().bounces)
     }
+
+    @Test
+    fun `catching rare buff coins activates timed buffs, multiplies payout, and expires`() {
+        val engine = GameEngine(GameProgress(money = 100.0), Random(42))
+        engine.tossCoins()
+        val buffCoin = engine.coins.first()
+        buffCoin.buffType = com.cointoss.idle.model.CoinBuffType.JACKPOT_666
+
+        val moneyBefore = engine.progress.money
+        engine.handlePlayfieldTap(buffCoin.x, buffCoin.y)
+        val earned = engine.progress.money - moneyBefore
+
+        assertTrue(engine.hasActiveBuff(com.cointoss.idle.model.CoinBuffType.JACKPOT_666))
+        assertEquals(666.0, engine.buffMoneyMultiplier(), 0.01)
+        assertTrue("Expected 666x payout > $1000, got $earned", earned > 1_000.0)
+        assertEquals(1L, engine.progress.totalBuffCoinsCaught)
+        assertTrue("FIRST_BUFF_COIN" in engine.progress.unlockedAchievements)
+
+        // Advance time past 6s duration -> buff expires
+        repeat(150) { engine.step(0.05f) }
+        assertTrue(engine.activeBuffs.isEmpty())
+        assertEquals(1.0, engine.buffMoneyMultiplier(), 0.001)
+    }
+
+    @Test
+    fun `GOLD_RUSH forces golden coins and COIN_STORM continuously drops free rain coins`() {
+        val engine = GameEngine(GameProgress(money = 100.0), Random(77))
+        engine.activateBuff(com.cointoss.idle.model.CoinBuffType.GOLD_RUSH)
+        engine.tossCoins()
+        assertTrue("Expected tossed coin during GOLD_RUSH to be golden", engine.coins.first().isGolden)
+
+        engine.coins.clear()
+        engine.activateBuff(com.cointoss.idle.model.CoinBuffType.COIN_STORM)
+        repeat(25) { engine.step(0.05f) }
+        assertTrue("Expected COIN_STORM to spawn continuous golden rain coins", engine.coins.size >= 3)
+        assertTrue("Expected storm rain coins during GOLD_RUSH to also be golden", engine.coins.all { it.isGolden })
+    }
 }
